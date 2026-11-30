@@ -1023,8 +1023,10 @@ export type Database = {
       }
       vehicles: {
         Row: {
+          apelido: string | null
           company_id: string
           created_at: string | null
+          foto_url: string | null
           id: string
           plate: string
           plate_normalized: string | null
@@ -1034,8 +1036,10 @@ export type Database = {
           vehicle_type: string
         }
         Insert: {
+          apelido?: string | null
           company_id?: string
           created_at?: string | null
+          foto_url?: string | null
           id?: string
           plate: string
           plate_normalized?: string | null
@@ -1045,8 +1049,10 @@ export type Database = {
           vehicle_type?: string
         }
         Update: {
+          apelido?: string | null
           company_id?: string
           created_at?: string | null
+          foto_url?: string | null
           id?: string
           plate?: string
           plate_normalized?: string | null

@@ -10,3 +10,4 @@
 - Interior "who is conferring" indicators use Realtime Presence per company (no table); presence is ephemeral and never blocks editing.
 - SmartGPS tracking links vehicles by normalized plate (`vehicles.plate_normalized`, no IMEI) through the `smartgps-proxy` edge function, which resolves and stores `smartgps_device_id` and keeps the API hash server-side.
 - Route geocoding (smartgps-proxy `geocodificar`, Nominatim) tries the full street first, then the neighborhood center flagged as `routes.geocode_approximate`; routes that already have coordinates are never geocoded again, to respect Nominatim's rate limit.
+- Vehicle photos live in the private `vehicle-photos` bucket (workspace blocks public buckets); `vehicles.foto_url` stores the storage path and the app shows it via signed URLs (`useVehiclePhotoUrls`). Only admins upload; the live map falls back to the car/moto emoji.

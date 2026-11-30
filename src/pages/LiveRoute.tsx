@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Radio, MapPin } from "lucide-react";
+import { useVehiclePhotoUrls } from "@/hooks/useVehiclePhotoUrls";
 
 type Period = "MANHA" | "TARDE";
 const PERIOD_TIMES: Record<Period, [string, string]> = { MANHA: ["06:00", "12:00"], TARDE: ["12:00", "19:00"] };
@@ -49,6 +50,9 @@ export default function LiveRoute() {
 
   const vehicles: any[] = live.data?.vehicles ?? [];
   const selected = vehicleId !== "todos" ? vehicles.find((v) => v.vehicle_id === vehicleId) : null;
+  const photos = useVehiclePhotoUrls(vehicles.map((v) => v.foto_url));
+  const photoOf = (v: any): string | null => (v.foto_url && photos.data?.[v.foto_url]) || null;
+  const nameOf = (v: any): string => v.apelido?.trim() || v.plate;
 
   const history = useQuery({
     queryKey: ["smartgps-history", vehicleId, date, period],
@@ -111,12 +115,14 @@ export default function LiveRoute() {
           id: v.vehicle_id,
           lat: Number(v.lat),
           lng: Number(v.lng),
-          label: v.plate,
+          label: nameOf(v),
           kind: v.vehicle_type === "moto" ? "moto" : "carro",
+          photoUrl: photoOf(v),
           color: Number(v.speed) > 0 ? "#16a34a" : "#64748b",
           detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${v.time}` : ""}`,
         })),
-    [vehicles, vehicleId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [vehicles, vehicleId, photos.data],
   );
 
   const trail: [number, number][] = useMemo(
@@ -193,7 +199,17 @@ export default function LiveRoute() {
               <p className="text-sm font-semibold">Veículos ({vehicles.length})</p>
               {vehicles.map((v) => (
                 <button key={v.vehicle_id} onClick={() => setVehicleId(v.vehicle_id)} className="flex w-full items-center justify-between rounded border p-2 text-left text-sm hover:bg-muted">
-                  <span className="font-mono font-bold">{v.vehicle_type === "moto" ? "🏍️" : "🚗"} {v.plate}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {photoOf(v) ? (
+                      <img src={photoOf(v)!} alt="" className="h-8 w-8 shrink-0 rounded-full border object-cover" />
+                    ) : (
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center text-base">{v.vehicle_type === "moto" ? "🏍️" : "🚗"}</span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="block truncate font-bold">{nameOf(v)}</span>
+                      {v.apelido?.trim() && <span className="block font-mono text-xs text-muted-foreground">{v.plate}</span>}
+                    </span>
+                  </span>
                   <span className="text-xs text-muted-foreground">{v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}</span>
                 </button>
               ))}

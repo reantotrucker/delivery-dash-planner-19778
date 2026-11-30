@@ -43,6 +43,8 @@ export interface LiveVehicleMarker {
   detail?: string;
   color?: string;
   kind?: "carro" | "moto";
+  /** Foto do veículo; sem foto, usa o emoji do tipo */
+  photoUrl?: string | null;
 }
 
 interface RouteMapProps {
@@ -59,16 +61,23 @@ interface RouteMapProps {
   autoFit?: boolean;
 }
 
-function createVehicleIcon(label: string, color: string, kind: "carro" | "moto" = "carro") {
+const escapeHtml = (t: string) =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+function createVehicleIcon(label: string, color: string, kind: "carro" | "moto" = "carro", photoUrl?: string | null) {
   const emoji = kind === "moto" ? "🏍️" : "🚗";
+  const inner = photoUrl
+    ? `<img src="${escapeHtml(photoUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.parentNode.textContent='${emoji}'" />`
+    : emoji;
+  const size = photoUrl ? 38 : 30;
   return L.divIcon({
     className: "custom-marker",
     html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translateY(-6px)">
-      <div style="background:${color};color:#fff;border:2px solid #fff;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 2px 6px rgba(0,0,0,.45)">${emoji}</div>
-      <div style="margin-top:2px;background:#fff;color:#111;font:700 10px/1.2 sans-serif;padding:1px 4px;border-radius:4px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)">${label}</div>
+      <div style="background:${color};color:#fff;border:${photoUrl ? 3 : 2}px solid ${photoUrl ? color : "#fff"};border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:15px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.45)">${inner}</div>
+      <div style="margin-top:2px;background:#fff;color:#111;font:700 10px/1.2 sans-serif;padding:1px 4px;border-radius:4px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)">${escapeHtml(label)}</div>
     </div>`,
-    iconSize: [30, 46],
-    iconAnchor: [15, 23],
+    iconSize: [size, size + 16],
+    iconAnchor: [size / 2, (size + 16) / 2],
   });
 }
 
@@ -191,7 +200,7 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
       )}
 
       {vehicles?.map((v) => (
-        <Marker key={v.id} position={[v.lat, v.lng]} icon={createVehicleIcon(v.label, v.color ?? "#16a34a", v.kind)}>
+        <Marker key={v.id} position={[v.lat, v.lng]} icon={createVehicleIcon(v.label, v.color ?? "#16a34a", v.kind, v.photoUrl)}>
           <Popup>
             <strong>{v.label}</strong>
             {v.detail && (<><br />{v.detail}</>)}

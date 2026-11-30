@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Plus, Trash2, Pencil, Check, X } from "lucide-react";
+import { Plus, Trash2, Pencil, Check, X, Camera } from "lucide-react";
+import { uploadVehiclePhoto, removeVehiclePhoto } from "@/lib/vehiclePhotos";
+import { useVehiclePhotoUrls } from "@/hooks/useVehiclePhotoUrls";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/useAuth";
@@ -294,6 +296,8 @@ const VehiclesSettings = () => {
   const [newVehicle, setNewVehicle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editData, setEditData] = useState("");
+  const [editApelido, setEditApelido] = useState("");
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
 
   const { data: vehicles = [], refetch } = useQuery({
     queryKey: ["vehicles", companyId],
@@ -326,14 +330,46 @@ const VehiclesSettings = () => {
     refetch();
   };
 
-  const startEdit = (vehicle: { id: string; plate: string }) => {
+  const photos = useVehiclePhotoUrls(vehicles.map((v) => v.foto_url));
+
+  const startEdit = (vehicle: { id: string; plate: string; apelido?: string | null }) => {
     setEditingId(vehicle.id);
     setEditData(vehicle.plate);
+    setEditApelido(vehicle.apelido ?? "");
+  };
+
+  const changePhoto = async (vehicle: { id: string; foto_url?: string | null }, file?: File) => {
+    if (!file || !companyId) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Escolha um arquivo de imagem");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("A foto deve ter até 5 MB");
+      return;
+    }
+    setUploadingId(vehicle.id);
+    try {
+      const path = await uploadVehiclePhoto(companyId, vehicle.id, file);
+      const { error } = await supabase.from("vehicles").update({ foto_url: path }).eq("id", vehicle.id);
+      if (error) {
+        await removeVehiclePhoto(path);
+        throw error;
+      }
+      await removeVehiclePhoto(vehicle.foto_url);
+      toast.success("Foto atualizada");
+      refetch();
+    } catch {
+      toast.error("Erro ao enviar a foto");
+    } finally {
+      setUploadingId(null);
+    }
   };
 
   const cancelEdit = () => {
     setEditingId(null);
     setEditData("");
+    setEditApelido("");
   };
 
   const saveEdit = async () => {
@@ -350,7 +386,7 @@ const VehiclesSettings = () => {
 
     const { error } = await supabase
       .from("vehicles")
-      .update({ plate: editData })
+      .update({ plate: editData, apelido: editApelido.trim() || null })
       .eq("id", editingId);
 
     if (error) {
@@ -361,6 +397,7 @@ const VehiclesSettings = () => {
     toast.success("Veículo atualizado");
     setEditingId(null);
     setEditData("");
+    setEditApelido("");
     refetch();
   };
 
@@ -401,14 +438,49 @@ const VehiclesSettings = () => {
         <div className="space-y-2">
           {vehicles.map((vehicle) => (
             <div key={vehicle.id} className="flex items-center justify-between p-3 border border-border rounded">
-              {editingId === vehicle.id ? (
-                <Input
-                  value={editData}
-                  onChange={(e) => setEditData(e.target.value)}
-                  className="flex-1 mr-4"
+              <label
+                className="relative mr-3 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-border bg-muted"
+                title="Enviar foto"
+              >
+                {vehicle.foto_url && photos.data?.[vehicle.foto_url] ? (
+                  <img src={photos.data[vehicle.foto_url]} alt={`Foto ${vehicle.plate}`} className="h-full w-full object-cover" />
+                ) : (
+                  <Camera className="h-4 w-4 text-muted-foreground" />
+                )}
+                {uploadingId === vehicle.id && <span className="absolute inset-0 bg-background/70" />}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  aria-label={`Enviar foto do veículo ${vehicle.plate}`}
+                  disabled={uploadingId === vehicle.id}
+                  onChange={(e) => {
+                    changePhoto(vehicle, e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
                 />
+              </label>
+              {editingId === vehicle.id ? (
+                <div className="flex flex-1 flex-col gap-2 mr-4 sm:flex-row">
+                  <Input
+                    value={editData}
+                    onChange={(e) => setEditData(e.target.value)}
+                    placeholder="Placa"
+                    aria-label="Placa"
+                  />
+                  <Input
+                    value={editApelido}
+                    onChange={(e) => setEditApelido(e.target.value)}
+                    placeholder="Apelido"
+                    aria-label="Apelido"
+                    maxLength={40}
+                  />
+                </div>
               ) : (
-                <span className="font-medium">{vehicle.plate}</span>
+                <div className="flex-1 min-w-0">
+                  <span className="font-medium">{vehicle.plate}</span>
+                  {vehicle.apelido && <span className="ml-2 text-sm text-muted-foreground">{vehicle.apelido}</span>}
+                </div>
               )}
               <div className="flex gap-2">
                 {editingId === vehicle.id ? (
