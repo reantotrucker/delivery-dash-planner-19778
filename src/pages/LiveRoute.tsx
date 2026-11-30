@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Radio, MapPin } from "lucide-react";
 import { useVehiclePhotoUrls } from "@/hooks/useVehiclePhotoUrls";
+import { smartgpsUtcToManaus } from "@/lib/manausTime";
 
 type Period = "MANHA" | "TARDE";
 const PERIOD_TIMES: Record<Period, [string, string]> = { MANHA: ["06:00", "12:00"], TARDE: ["12:00", "19:00"] };
@@ -119,7 +120,7 @@ export default function LiveRoute() {
           kind: v.vehicle_type === "moto" ? "moto" : "carro",
           photoUrl: photoOf(v),
           color: Number(v.speed) > 0 ? "#16a34a" : "#64748b",
-          detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${v.time}` : ""}`,
+          detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${smartgpsUtcToManaus(v.time)} (horário de Manaus)` : ""}`,
         })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [vehicles, vehicleId, photos.data],
@@ -210,7 +211,12 @@ export default function LiveRoute() {
                       {v.apelido?.trim() && <span className="block font-mono text-xs text-muted-foreground">{v.plate}</span>}
                     </span>
                   </span>
-                  <span className="text-xs text-muted-foreground">{v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}</span>
+                  <span className="shrink-0 text-right text-xs text-muted-foreground">
+                    {v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}
+                    {v.lat != null && v.time && (
+                      <span className="block">{smartgpsUtcToManaus(v.time)} (horário de Manaus)</span>
+                    )}
+                  </span>
                 </button>
               ))}
             </div>
