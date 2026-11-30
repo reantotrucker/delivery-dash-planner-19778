@@ -73,7 +73,7 @@ function createVehicleIcon(label: string, color: string, kind: "carro" | "moto" 
   return L.divIcon({
     className: "custom-marker",
     html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translateY(-6px)">
-      <div style="background:${color};color:#fff;border:${photoUrl ? 3 : 2}px solid ${photoUrl ? color : "#fff"};border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:15px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.45)">${inner}</div>
+      <div style="background:${color};color:#fff;border:${photoUrl ? 3 : 2}px solid ${color};border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:15px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.45)">${inner}</div>
       <div style="margin-top:2px;background:#fff;color:#111;font:700 10px/1.2 sans-serif;padding:1px 4px;border-radius:4px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)">${escapeHtml(label)}</div>
     </div>`,
     iconSize: [size, size + 16],
@@ -200,7 +200,7 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
       )}
 
       {vehicles?.map((v) => (
-        <Marker key={v.id} position={[v.lat, v.lng]} icon={createVehicleIcon(v.label, v.color ?? "#16a34a", v.kind, v.photoUrl)}>
+        <Marker key={v.id} position={[v.lat, v.lng]} icon={createVehicleIcon(v.label, v.color ?? "hsl(var(--live-vehicle-moving))", v.kind, v.photoUrl)}>
           <Popup>
             <strong>{v.label}</strong>
             {v.detail && (<><br />{v.detail}</>)}

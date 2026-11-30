@@ -119,7 +119,7 @@ export default function LiveRoute() {
           label: nameOf(v),
           kind: v.vehicle_type === "moto" ? "moto" : "carro",
           photoUrl: photoOf(v),
-          color: Number(v.speed) > 0 ? "#16a34a" : "#64748b",
+          color: Number(v.speed) > 0 ? "hsl(var(--live-vehicle-moving))" : "hsl(var(--live-vehicle-stopped))",
           detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${smartgpsUtcToManaus(v.time)} (horário de Manaus)` : ""}`,
         })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
