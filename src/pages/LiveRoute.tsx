@@ -114,7 +114,7 @@ export default function LiveRoute() {
           label: v.plate,
           kind: v.vehicle_type === "moto" ? "moto" : "carro",
           color: Number(v.speed) > 0 ? "#16a34a" : "#64748b",
-          detail: `${Number(v.speed) || 0} km/h${v.time ? ` · ${v.time}` : ""}`,
+          detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${v.time}` : ""}`,
         })),
     [vehicles, vehicleId],
   );
@@ -194,7 +194,7 @@ export default function LiveRoute() {
               {vehicles.map((v) => (
                 <button key={v.vehicle_id} onClick={() => setVehicleId(v.vehicle_id)} className="flex w-full items-center justify-between rounded border p-2 text-left text-sm hover:bg-muted">
                   <span className="font-mono font-bold">{v.vehicle_type === "moto" ? "🏍️" : "🚗"} {v.plate}</span>
-                  <span className="text-xs text-muted-foreground">{v.lat == null ? "sem posição" : `${Number(v.speed) || 0} km/h`}</span>
+                  <span className="text-xs text-muted-foreground">{v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}</span>
                 </button>
               ))}
             </div>
