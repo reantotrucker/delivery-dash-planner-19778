@@ -12,3 +12,4 @@
 - Route geocoding (smartgps-proxy `geocodificar`, Nominatim) tries the full street first, then the neighborhood center flagged as `routes.geocode_approximate`; routes that already have coordinates are never geocoded again, to respect Nominatim's rate limit.
 - Vehicle photos live in the private `vehicle-photos` bucket (workspace blocks public buckets); `vehicles.foto_url` stores the storage path and the app shows it via signed URLs (`useVehiclePhotoUrls`). Only admins upload; the live map falls back to the car/moto emoji.
 - SmartGPS position `time` values are treated as UTC and shown converted to Manaus time (`smartgpsUtcToManaus`), because the API returns them without a time zone.
+- Live vehicle overlap offsets are computed in screen pixels at the current zoom, never written to GPS data; popups retain real coordinates so display separation cannot misrepresent stored positions.

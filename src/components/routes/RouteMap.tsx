@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
-import { MapContainer, TileLayer, Polyline, Marker, Popup, useMap } from "react-leaflet";
+import { useEffect, useRef, useState } from "react";
+import { MapContainer, TileLayer, Polyline, Marker, Popup, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useCompany } from "@/hooks/useCompany";
+import { spreadVehicleMarkers } from "@/lib/spreadVehicleMarkers";
 
 const ORIGIN_MANAUS = {
   lat: -3.0235401,
@@ -79,6 +80,25 @@ function createVehicleIcon(label: string, color: string, kind: "carro" | "moto" 
     iconSize: [size, size + 16],
     iconAnchor: [size / 2, (size + 16) / 2],
   });
+}
+
+function LiveVehicles({ vehicles }: { vehicles: LiveVehicleMarker[] }) {
+  const [, refresh] = useState(0);
+  const map = useMapEvents({ zoomend: () => refresh((value) => value + 1) });
+  const positions = spreadVehicleMarkers(vehicles.map((v) => map.project([v.lat, v.lng], map.getZoom())));
+  return <>{vehicles.map((v, index) => {
+    const position = map.unproject(L.point(positions[index].x, positions[index].y), map.getZoom());
+    return (
+      <Marker key={v.id} position={position} icon={createVehicleIcon(v.label, v.color ?? "hsl(var(--live-vehicle-moving))", v.kind, v.photoUrl)}>
+        <Popup>
+          <strong>{v.label}</strong>
+          {v.detail && (<><br />{v.detail}</>)}
+          <br />
+          Posição real: {v.lat}, {v.lng}
+        </Popup>
+      </Marker>
+    );
+  })}</>;
 }
 
 function createNumberedIcon(number: number, color: string) {
@@ -199,14 +219,7 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
         <Polyline positions={trail} pathOptions={{ color: "#2563eb", weight: 5, opacity: 0.85 }} />
       )}
 
-      {vehicles?.map((v) => (
-        <Marker key={v.id} position={[v.lat, v.lng]} icon={createVehicleIcon(v.label, v.color ?? "hsl(var(--live-vehicle-moving))", v.kind, v.photoUrl)}>
-          <Popup>
-            <strong>{v.label}</strong>
-            {v.detail && (<><br />{v.detail}</>)}
-          </Popup>
-        </Marker>
-      ))}
+      {vehicles && <LiveVehicles vehicles={vehicles} />}
 
       {/* Origin marker */}
       <Marker position={[ORIGIN.lat, ORIGIN.lng]} icon={originIcon}>
