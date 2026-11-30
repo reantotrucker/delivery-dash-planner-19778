@@ -199,19 +199,19 @@ export default function LiveRoute() {
             <div className="space-y-2">
               <p className="text-sm font-semibold">Veículos ({vehicles.length})</p>
               {vehicles.map((v) => (
-                <button key={v.vehicle_id} onClick={() => setVehicleId(v.vehicle_id)} className="flex w-full items-center justify-between rounded border p-2 text-left text-sm hover:bg-muted">
-                  <span className="flex min-w-0 items-center gap-2">
+                <button key={v.vehicle_id} onClick={() => setVehicleId(v.vehicle_id)} className="flex w-full items-center justify-between gap-2 rounded border p-2 text-left text-sm hover:bg-muted">
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
                     {photoOf(v) ? (
                       <img src={photoOf(v)!} alt="" className="h-8 w-8 shrink-0 rounded-full border object-cover" />
                     ) : (
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center text-base">{v.vehicle_type === "moto" ? "🏍️" : "🚗"}</span>
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate font-bold">{nameOf(v)}</span>
-                      {v.apelido?.trim() && <span className="block font-mono text-xs text-muted-foreground">{v.plate}</span>}
+                      <span className="block whitespace-normal break-words text-xs font-bold">{nameOf(v)}</span>
+                      {v.apelido?.trim() && <span className="block whitespace-normal break-words font-mono text-xs text-muted-foreground">{v.plate}</span>}
                     </span>
                   </span>
-                  <span className="shrink-0 text-right text-xs text-muted-foreground">
+                  <span className="w-2/5 shrink-0 whitespace-normal break-words text-right text-xs text-muted-foreground">
                     {v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}
                     {v.lat != null && v.time && (
                       <span className="block">{smartgpsUtcToManaus(v.time)} (horário de Manaus)</span>
