@@ -184,7 +184,7 @@ export default function LiveRoute() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <Card className="h-[60vh] min-h-[400px] overflow-hidden p-0">
-          <RouteMap driverGroups={driverGroups} trail={selected ? trail : undefined} vehicles={markers} connectOrigin={false} focus={focus} />
+          <RouteMap driverGroups={driverGroups} trail={selected ? trail : undefined} vehicles={markers} connectOrigin={false} focus={focus} autoFit={!!selected} />
         </Card>
 
         <Card className="max-h-[60vh] overflow-y-auto p-3">

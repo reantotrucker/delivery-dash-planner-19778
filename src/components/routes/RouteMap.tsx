@@ -55,6 +55,8 @@ interface RouteMapProps {
   connectOrigin?: boolean;
   /** Foca um ponto de rota (id) e abre o popup; `nonce` permite repetir o mesmo foco */
   focus?: { id: string; nonce: number } | null;
+  /** Ajusta o zoom para caber todos os pontos (padrão: true); se false, centraliza na base com zoom 12 */
+  autoFit?: boolean;
 }
 
 function createVehicleIcon(label: string, color: string, kind: "carro" | "moto" = "carro") {
@@ -135,6 +137,14 @@ function FitBounds({
   return null;
 }
 
+function CenterOrigin({ origin }: { origin: { lat: number; lng: number } }) {
+  const map = useMap();
+  useEffect(() => {
+    map.setView([origin.lat, origin.lng], 12);
+  }, [map, origin]);
+  return null;
+}
+
 function FocusPoint({ focus, markers }: { focus?: { id: string; nonce: number } | null; markers: React.MutableRefObject<Record<string, L.Marker | null>> }) {
   const map = useMap();
   useEffect(() => {
@@ -147,7 +157,7 @@ function FocusPoint({ focus, markers }: { focus?: { id: string; nonce: number } 
   return null;
 }
 
-export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, focus }: RouteMapProps) {
+export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, focus, autoFit = true }: RouteMapProps) {
   const markerRefs = useRef<Record<string, L.Marker | null>>({});
   const { company } = useCompany();
   const ORIGIN = company?.slug === "uniprint_bv" ? ORIGIN_BOA_VISTA : ORIGIN_MANAUS;
@@ -164,11 +174,15 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FitBounds
-        driverGroups={driverGroups}
-        origin={ORIGIN}
-        extra={[...(trail ?? []), ...(vehicles ?? []).map((v) => [v.lat, v.lng] as [number, number])]}
-      />
+      {autoFit ? (
+        <FitBounds
+          driverGroups={driverGroups}
+          origin={ORIGIN}
+          extra={[...(trail ?? []), ...(vehicles ?? []).map((v) => [v.lat, v.lng] as [number, number])]}
+        />
+      ) : (
+        <CenterOrigin origin={ORIGIN} />
+      )}
 
       <FocusPoint focus={focus} markers={markerRefs} />
 
