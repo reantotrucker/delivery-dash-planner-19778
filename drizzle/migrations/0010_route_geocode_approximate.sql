@@ -1,0 +1,1 @@
+ALTER TABLE public.routes ADD COLUMN IF NOT EXISTS geocode_approximate boolean NOT NULL DEFAULT false;

@@ -844,6 +844,7 @@ export type Database = {
           created_at: string | null
           date: string
           driver_id: string | null
+          geocode_approximate: boolean
           geocode_attempted_at: string | null
           id: string
           is_boat: boolean
@@ -874,6 +875,7 @@ export type Database = {
           created_at?: string | null
           date?: string
           driver_id?: string | null
+          geocode_approximate?: boolean
           geocode_attempted_at?: string | null
           id?: string
           is_boat?: boolean
@@ -904,6 +906,7 @@ export type Database = {
           created_at?: string | null
           date?: string
           driver_id?: string | null
+          geocode_approximate?: boolean
           geocode_attempted_at?: string | null
           id?: string
           is_boat?: boolean

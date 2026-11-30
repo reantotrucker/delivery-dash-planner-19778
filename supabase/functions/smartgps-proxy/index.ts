@@ -124,20 +124,32 @@ Deno.serve(async (req) => {
       // RLS do usuário garante acesso às rotas
       const { data: rs } = await userClient.from('routes').select('id, address, neighborhood, city, cep, latitude, geocode_attempted_at').in('id', ids)
       const pend = (rs ?? []).filter((r: any) => r.latitude == null && (!r.geocode_attempted_at || r.geocode_attempted_at < dayAgo))
-      const updated: { id: string; lat: number; lng: number }[] = []
-      for (let i = 0; i < pend.length; i++) {
-        const r: any = pend[i]
-        if (i > 0) await new Promise((res) => setTimeout(res, 1100))
-        const q = [r.address, r.neighborhood, r.city || 'Manaus', 'AM', 'Brasil'].filter(Boolean).join(', ')
-        let lat: number | null = null, lng: number | null = null
+      const updated: { id: string; lat: number; lng: number; approximate: boolean }[] = []
+      let calls = 0
+      const nominatim = async (q: string): Promise<[number, number] | null> => {
+        if (calls++ > 0) await new Promise((res) => setTimeout(res, 1100))
         try {
           const u = new URL('https://nominatim.openstreetmap.org/search')
           u.searchParams.set('q', q); u.searchParams.set('format', 'json'); u.searchParams.set('limit', '1'); u.searchParams.set('countrycodes', 'br')
           const resp = await fetch(u, { headers: { 'User-Agent': 'Stock360-Logistica/1.0', 'Accept-Language': 'pt-BR' } })
-          if (resp.ok) { const j = await resp.json(); if (j?.[0]) { lat = Number(j[0].lat); lng = Number(j[0].lon) } }
-        } catch (_) { /* endereço não encontrado: segue sem coordenadas */ }
-        await admin.from('routes').update({ latitude: lat, longitude: lng, geocode_attempted_at: new Date().toISOString() }).eq('id', r.id)
-        if (lat != null && lng != null) updated.push({ id: r.id, lat, lng })
+          if (resp.ok) { const j = await resp.json(); if (j?.[0]) return [Number(j[0].lat), Number(j[0].lon)] }
+        } catch (_) { /* não encontrado */ }
+        return null
+      }
+      for (let i = 0; i < pend.length; i++) {
+        const r: any = pend[i]
+        const city = String(r.city || 'Manaus').replace(/\s*\(.*?\)\s*/g, ' ').trim() || 'Manaus'
+        let lat: number | null = null, lng: number | null = null, approximate = false
+        // 1) rua completa
+        let hit = await nominatim([r.address, r.neighborhood, r.city || 'Manaus', 'AM', 'Brasil'].filter(Boolean).join(', '))
+        // 2) rua não encontrada: centro do bairro como posição aproximada
+        if (!hit && r.neighborhood) {
+          hit = await nominatim([r.neighborhood, city, 'AM', 'Brasil'].join(', '))
+          if (hit) approximate = true
+        }
+        if (hit) { lat = hit[0]; lng = hit[1] } else approximate = false
+        await admin.from('routes').update({ latitude: lat, longitude: lng, geocode_approximate: approximate, geocode_attempted_at: new Date().toISOString() }).eq('id', r.id)
+        if (lat != null && lng != null) updated.push({ id: r.id, lat, lng, approximate })
       }
       return json({ updated })
     }

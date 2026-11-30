@@ -25,6 +25,8 @@ interface RouteCoordinate {
   client: string;
   address: string;
   order: number;
+  /** Posição aproximada (centro do bairro) */
+  approximate?: boolean;
 }
 
 interface DriverGroup {
@@ -226,6 +228,12 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
                   <br />
                   {coord.address}
                   <br />
+                  {coord.approximate && (
+                    <>
+                      <em style={{ color: "#b45309" }}>Localização aproximada (centro do bairro)</em>
+                      <br />
+                    </>
+                  )}
                   <span style={{ color: group.color, fontWeight: "bold" }}>
                     {group.driverName}
                   </span>

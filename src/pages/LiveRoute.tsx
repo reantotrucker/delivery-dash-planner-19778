@@ -72,7 +72,7 @@ export default function LiveRoute() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("routes")
-        .select("id, client, client_trade_name, address, neighborhood, status, location_link, order_number, latitude, longitude, geocode_attempted_at")
+        .select("id, client, client_trade_name, address, neighborhood, status, location_link, order_number, latitude, longitude, geocode_attempted_at, geocode_approximate")
         .eq("company_id", companyId!)
         .eq("vehicle_id", vehicleId)
         .eq("date", date)
@@ -127,8 +127,9 @@ export default function LiveRoute() {
   const driverGroups = useMemo(() => {
     const coords = (routes.data ?? [])
       .map((r, i) => {
-        const c = coordsFromLink(r.location_link) ?? (r.latitude != null && r.longitude != null ? [r.latitude, r.longitude] as [number, number] : null);
-        return c ? { id: r.id, lat: c[0], lng: c[1], client: r.client_trade_name || r.client, address: r.address ?? r.neighborhood, order: i + 1 } : null;
+        const fromLink = coordsFromLink(r.location_link);
+        const c = fromLink ?? (r.latitude != null && r.longitude != null ? [r.latitude, r.longitude] as [number, number] : null);
+        return c ? { id: r.id, lat: c[0], lng: c[1], client: r.client_trade_name || r.client, address: r.address ?? r.neighborhood, order: i + 1, approximate: !fromLink && !!r.geocode_approximate } : null;
       })
       .filter(Boolean) as any[];
     return coords.length ? [{ driverName: selected?.plate ?? "", color: "#f97316", coordinates: coords }] : [];
