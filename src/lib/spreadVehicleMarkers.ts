@@ -3,7 +3,7 @@ interface PixelPoint { x: number; y: number }
 /** Display-only offsets; the caller keeps the original GPS coordinates. */
 export function spreadVehicleMarkers(points: PixelPoint[]): PixelPoint[] {
   const overlaps = (a: PixelPoint, b: PixelPoint) =>
-    Math.abs(a.x - b.x) < 120 && Math.abs(a.y - b.y) < 64;
+    Math.abs(a.x - b.x) < 64 && Math.abs(a.y - b.y) < 56;
   const visited = new Set<number>();
   const placed: PixelPoint[] = [];
   const result = points.map((p) => ({ ...p }));
@@ -26,11 +26,11 @@ export function spreadVehicleMarkers(points: PixelPoint[]): PixelPoint[] {
     group.forEach((index, slot) => {
       let candidate = points[index];
       if (group.length > 1 || placed.some((p) => overlaps(p, candidate))) {
-        const baseRadius = Math.max(80, group.length * 130 / (2 * Math.PI));
+        const baseRadius = Math.max(28, group.length * 64 / (2 * Math.PI));
         let attempt = 0;
         do {
           const angle = -Math.PI / 2 + (slot / group.length) * 2 * Math.PI + attempt * Math.PI / 4;
-          const radius = baseRadius + Math.floor(attempt / 8) * 80;
+          const radius = baseRadius + Math.floor(attempt / 8) * 28;
           candidate = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
           attempt++;
         } while (placed.some((p) => overlaps(p, candidate)));
