@@ -1,2 +1,4 @@
 - [x] Persist interior conference edits and deletions automatically, including checks and reopening.
 - [x] Verify draft restoration and existing conference rules.
+- [x] Restrict only the six selected security findings.
+- [x] Verify company access restrictions and mark the selected findings fixed.
