@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { isFromToday, oldestFirst, shouldReadNextNfcePage } from "../../supabase/functions/_shared/nfcePaging";
 import { manausDateTime, manausShort, manausTimeSec, manausDateISO, manausToday, prevDayISO } from "@/lib/manausTime";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompany } from "@/hooks/useCompany";
@@ -404,13 +405,37 @@ export default function Expedition() {
     try {
       let created = 0;
       for (const type of ["nfe", "nfce"] as const) {
-        const { data, error } = await supabase.functions.invoke("omie-invoices", {
-          body: { type, fetchLastPage: true, companyId },
-        });
-        if (error) throw error;
-        if (data?.error) throw new Error(data.error);
+        // Cupons: lê as páginas recentes até achar um cupom já importado
+        const pages: any[][] = [];
+        for (let page = 1; ; page++) {
+          const { data, error } = await supabase.functions.invoke("omie-invoices", {
+            body: { type, fetchLastPage: true, page, companyId },
+          });
+          if (error) throw error;
+          if (data?.error) throw new Error(data.error);
+          const pageInvoices: any[] = data.invoices || [];
+          pages.push(pageInvoices);
+          if (type !== "nfce" || pageInvoices.length === 0) break;
+          const { data: found, error: foundErr } = await supabase
+            .from("expedition_orders")
+            .select("doc_number")
+            .eq("company_id", companyId)
+            .eq("doc_type", "NFCE")
+            .in("doc_number", pageInvoices.map((inv) => String(inv.number)));
+          if (foundErr) throw foundErr;
+          const today = manausToday();
+          const next = shouldReadNextNfcePage({
+            alreadyImported: (found || []).length,
+            fromToday: pageInvoices.filter((inv) => isFromToday(inv.emissionDate, today)).length,
+            page,
+            totalPages: Number(data.totalPages) || 1,
+          });
+          if (!next) break;
+        }
+        // Cupons entram do mais antigo para o mais novo, para uma falha não deixar buraco
+        const invoices = type === "nfce" ? oldestFirst(pages) : pages.flat();
 
-        for (const inv of data.invoices || []) {
+        for (const inv of invoices) {
           const docNumber = String(inv.number);
           const { data: existing } = await supabase
             .from("expedition_orders")

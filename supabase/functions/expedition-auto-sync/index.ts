@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { isFromToday, oldestFirst, shouldReadNextNfcePage } from "../_shared/nfcePaging.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -63,6 +64,48 @@ async function fetchInvoices(type: "nfe" | "nfce", companyId: string) {
   return invoices;
 }
 
+// Cupons: a Omie devolve 50 por página, do mais novo para o mais antigo. Lê as
+// páginas recentes até achar um cupom já importado, para nenhuma venda do dia
+// ficar de fora quando entram mais de 50 cupons entre dois ciclos.
+async function fetchRecentCoupons(companyId: string) {
+  const pages: any[][] = [];
+  for (let page = 1; ; page++) {
+    let data: any;
+    try {
+      if (page > 1) await sleep(5000);
+      data = await fetchPage("nfce", companyId, { page });
+    } catch (e) {
+      // Sem a página 1 não há o que importar; nas seguintes, importa o que já leu
+      if (page === 1) throw e;
+      console.error(`falha página ${page} nfce`, (e as Error).message);
+      break;
+    }
+    const invoices: any[] = data.invoices || [];
+    pages.push(invoices);
+    const numbers = invoices.map((inv) => String(inv.number));
+    const { data: found, error } = numbers.length
+      ? await sb
+          .from("expedition_orders")
+          .select("doc_number")
+          .eq("company_id", companyId)
+          .eq("doc_type", "NFCE")
+          .in("doc_number", numbers)
+      : { data: [], error: null };
+    if (error) throw error;
+    const today = manausTodayISO();
+    const next = shouldReadNextNfcePage({
+      alreadyImported: (found || []).length,
+      fromToday: invoices.filter((inv) => isFromToday(inv.emissionDate, today)).length,
+      page,
+      totalPages: Number(data.totalPages) || 1,
+    });
+    if (!next) break;
+    console.log(`NFC-e: nenhum cupom da página ${page} estava importado, lendo a próxima`);
+  }
+  // Do mais antigo para o mais novo: se o ciclo for interrompido, o próximo retoma
+  return oldestFirst(pages);
+}
+
 // Converte dd/MM/yyyy + HH:mm(:ss) da Omie (horário de Manaus, UTC-4) em ISO
 function toIsoIssuedAt(date?: string | null, time?: string | null, tz = "-04:00") {
   if (!date) return null;
@@ -88,7 +131,9 @@ async function syncCompany(companyId: string, types: readonly ("nfe" | "nfce")[]
   for (const type of types) {
     let invoices: any[] = [];
     try {
-      invoices = await fetchInvoices(type, companyId);
+      invoices = type === "nfce"
+        ? await fetchRecentCoupons(companyId)
+        : await fetchInvoices(type, companyId);
     } catch (e) {
       console.error(`falha ${type}`, (e as Error).message);
       errors.push(`${type}: ${(e as Error).message}`);
