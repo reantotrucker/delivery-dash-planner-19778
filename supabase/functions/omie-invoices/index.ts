@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { resolveNfVolumes, routeNfNumber } from "../_shared/nfVolumes.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -951,6 +952,76 @@ async function buildNfceResult(page: number, appKey: string, appSecret: string) 
   };
 }
 
+const jsonResponse = (payload: unknown, status = 200) =>
+  new Response(JSON.stringify(payload), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+async function omieOnce(path: string, call: string, appKey: string, appSecret: string, param: Record<string, unknown>) {
+  const res = await fetchWithRetry(`${OMIE_API_URL}/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ call, app_key: appKey, app_secret: appSecret, param: [param] }),
+  }, 2, 20000);
+  return await res.json().catch(() => ({}));
+}
+
+/**
+ * Número e volumes da NF de uma rota, direto da Omie. A rota é lida com a sessão de quem
+ * chamou, então só responde para quem já pode ver essa rota. Nota não encontrada ou
+ * qualquer falha da Omie devolve { found: false }, sem erro para a tela.
+ */
+async function nfVolumesForRoute(authHeader: string, routeId: unknown): Promise<Response> {
+  if (typeof routeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(routeId)) {
+    return jsonResponse({ error: 'Rota inválida' }, 400);
+  }
+  const userClient = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: authHeader } } },
+  );
+  const { data: route } = await userClient
+    .from('routes')
+    .select('nfe_number, observation, company_id')
+    .eq('id', routeId)
+    .maybeSingle();
+  const nNF = route ? routeNfNumber(route.nfe_number, route.observation) : '';
+  if (!route || !nNF) return jsonResponse({ found: false });
+
+  const { data: company } = await getSupabase().from('companies').select('slug').eq('id', route.company_id).maybeSingle();
+  if (!company?.slug) return jsonResponse({ found: false });
+  const suffix = company.slug === 'stock360' ? '' : `_${String(company.slug).toUpperCase()}`;
+  const appKey = Deno.env.get(`OMIE_APP_KEY${suffix}`);
+  const appSecret = Deno.env.get(`OMIE_APP_SECRET${suffix}`);
+  if (!appKey || !appSecret) return jsonResponse({ found: false });
+
+  return await companyCtx.run(`${company.slug}:`, async () => {
+    const cacheKey = `nf_volumes_${nNF}`;
+    const cached = await getCached(cacheKey);
+    if (cached) return jsonResponse(cached);
+    try {
+      const nf = await omieOnce('produtos/nfconsultar/', 'ConsultarNF', appKey, appSecret, { nNF });
+      if (nf?.faultstring || !nf?.ide?.nNF) {
+        if (nf?.faultstring) console.log(`NF ${nNF}: ${nf.faultstring}`);
+        const miss = { found: false };
+        // Nota ainda não cadastrada: confere de novo em poucos minutos
+        if (/não cadastrada/i.test(String(nf?.faultstring || ''))) await setCacheMinutes(cacheKey, miss, 3);
+        return jsonResponse(miss);
+      }
+      let frete: any = null;
+      if (resolveNfVolumes(nf) == null && Number(nf?.compl?.nIdPedido) > 0) {
+        const ped = await omieOnce('produtos/pedido/', 'ConsultarPedido', appKey, appSecret, { codigo_pedido: Number(nf.compl.nIdPedido) });
+        if (ped?.faultstring) console.log(`Pedido da NF ${nNF}: ${ped.faultstring}`);
+        frete = ped?.pedido_venda_produto?.frete ?? null;
+      }
+      const result = { found: true, nfeNumber: String(nf.ide.nNF), volumes: resolveNfVolumes(nf, frete) };
+      await setCacheMinutes(cacheKey, result, LISTING_CACHE_TTL_MINUTES);
+      return jsonResponse(result);
+    } catch (e) {
+      console.log(`NF ${nNF}:`, (e as Error).message);
+      return jsonResponse({ found: false });
+    }
+  });
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -968,6 +1039,10 @@ serve(async (req) => {
     // Chamada interna (cron / função servidor) usando a service role key
     const isInternal =
       authHeader === `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`;
+
+    const body = await req.json().catch(() => ({})) ?? {};
+    // Consulta dos volumes de uma NF: liberada a quem enxerga a rota (conferido abaixo)
+    const isNfVolumes = body?.action === 'nf_volumes';
 
     let userId: string | null = null;
     let userRoles: any[] = [];
@@ -995,7 +1070,7 @@ serve(async (req) => {
         .eq('user_id', userId);
       userRoles = roles ?? [];
       const allowed = userRoles.some((r: any) => ['admin', 'comercial', 'expedicao'].includes(r.role));
-      if (!allowed) {
+      if (!allowed && !isNfVolumes) {
         return new Response(JSON.stringify({ error: 'Forbidden' }), {
           status: 403,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -1007,7 +1082,12 @@ serve(async (req) => {
 
 
 
-    const { type, page = 1, fetchLastPage = false, forceRefresh = false, companyId, dateFrom, dateTo } = await req.json();
+    if (isNfVolumes) {
+      if (isInternal) return jsonResponse({ error: 'Ação indisponível' }, 400);
+      return await nfVolumesForRoute(authHeader, body.routeId);
+    }
+
+    const { type, page = 1, fetchLastPage = false, forceRefresh = false, companyId, dateFrom, dateTo } = body;
 
     // Resolve company (defaults to Stock 360) and check membership
     let companySlug = 'stock360';

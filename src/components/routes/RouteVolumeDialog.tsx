@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Route } from "./types";
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveCity, getActiveCompanyId } from "@/lib/company";
@@ -35,12 +35,41 @@ export const RouteVolumeDialog = ({ route, open, onOpenChange, canEdit, onSaved 
   const [boatInfo, setBoatInfo] = useState("");
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [fromOmie, setFromOmie] = useState(false);
+  const [searchingNf, setSearchingNf] = useState(false);
+  const touched = useRef({ volumes: false, nfe: false });
 
   useEffect(() => {
     if (!route) return;
     setVolumes(route.volumes ? String(route.volumes) : "");
     setNfeNumber(route.nfe_number || extractNf(route.observation));
     setBoatInfo(route.boat_info || "");
+    setFromOmie(false);
+    touched.current = { volumes: false, nfe: false };
+
+    // Rota com NF: busca a nota na Omie e preenche o que ainda não foi informado.
+    // Nota não encontrada ou falha na consulta: os campos ficam como estão.
+    if (!(route.nfe_number || extractNf(route.observation))) return;
+    let active = true;
+    setSearchingNf(true);
+    supabase.functions
+      .invoke("omie-invoices", { body: { action: "nf_volumes", routeId: route.id } })
+      .then(({ data }) => {
+        if (!active || !data?.found) return;
+        if (data.nfeNumber && !touched.current.nfe) setNfeNumber(String(data.nfeNumber));
+        if (!route.volumes && !touched.current.volumes && Number(data.volumes) > 0) {
+          setVolumes(String(data.volumes));
+          setFromOmie(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSearchingNf(false);
+      });
+    return () => {
+      active = false;
+      setSearchingNf(false);
+    };
   }, [route]);
 
   const save = async () => {
@@ -164,12 +193,19 @@ export const RouteVolumeDialog = ({ route, open, onOpenChange, canEdit, onSaved 
               inputMode="numeric"
               value={volumes}
               disabled={!canEdit}
-              onChange={(e) => setVolumes(e.target.value)}
+              onChange={(e) => {
+                touched.current.volumes = true;
+                setVolumes(e.target.value);
+              }}
               placeholder="Ex: 5"
             />
             <p className="text-[11px] text-muted-foreground">
               {route?.volumes
                 ? "Valor salvo — pode ser corrigido manualmente."
+                : searchingNf
+                ? "Buscando a nota na Omie…"
+                : fromOmie
+                ? "Preenchido pela nota da Omie — pode ser corrigido manualmente."
                 : "Preenchido automaticamente quando a nota informa os volumes."}
             </p>
           </div>
@@ -180,7 +216,10 @@ export const RouteVolumeDialog = ({ route, open, onOpenChange, canEdit, onSaved 
               id="nfe"
               value={nfeNumber}
               disabled={!canEdit}
-              onChange={(e) => setNfeNumber(e.target.value)}
+              onChange={(e) => {
+                touched.current.nfe = true;
+                setNfeNumber(e.target.value);
+              }}
               placeholder="Ex: 00100264"
             />
           </div>
