@@ -5,11 +5,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Ship, RefreshCw, Package, MapPin, User, UserCheck, FileCheck, Printer } from "lucide-react";
+import { Loader2, Ship, RefreshCw, Package, MapPin, User, UserCheck, FileCheck, Printer, Search } from "lucide-react";
 import { toast } from "sonner";
 import { printInteriorLabel } from "@/lib/printInteriorLabel";
 import { cn } from "@/lib/utils";
 import { interiorCall, InteriorPedido, STATUS_LABEL, brl, clienteFantasia, clienteRazao, fmtDateTime, recebidoDia } from "@/lib/interior";
+import { decodeHtml } from "@/lib/interior";
+import { matchesInteriorSearch } from "@/lib/interiorSearch";
 import { InteriorConferenceDialog } from "@/components/interior/InteriorConferenceDialog";
 import { InteriorReports } from "@/components/interior/InteriorReports";
 import { useInteriorPresence } from "@/hooks/useInteriorPresence";
@@ -31,6 +33,7 @@ export default function InteriorDelivery() {
   const [vendedor, setVendedor] = useState(ALL);
   const [transporte, setTransporte] = useState(ALL);
   const [data, setData] = useState("");
+  const [busca, setBusca] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
   const [tab, setTab] = useState("recebidos");
@@ -106,12 +109,18 @@ export default function InteriorDelivery() {
         (p) =>
           (vendedor === ALL || p.vendedor_nome === vendedor) &&
           (transporte === ALL || p.transporte_interior === transporte) &&
-          (!data || recebidoDia(p) === data)
+          (!data || recebidoDia(p) === data) &&
+          matchesInteriorSearch(busca, [
+            p.numero_pedido,
+            decodeHtml(p.clientes?.razao_social),
+            decodeHtml(p.clientes?.nome_fantasia),
+          ])
       ),
-    [pedidos, vendedor, transporte, data]
+    [pedidos, vendedor, transporte, data, busca]
   );
 
-  const hasFilter = vendedor !== ALL || transporte !== ALL || !!data;
+  const buscando = !!busca.trim();
+  const hasFilter = vendedor !== ALL || transporte !== ALL || !!data || buscando;
 
   return (
     <div className="p-3 sm:p-4 lg:p-6 space-y-3 sm:space-y-4 max-w-7xl mx-auto w-full min-w-0 overflow-x-hidden">
@@ -186,7 +195,21 @@ export default function InteriorDelivery() {
                 className="h-9 w-full min-w-0 sm:w-[160px]"
               />
             </div>
-            <div className="flex items-end gap-2 min-w-0 sm:ml-auto">
+            <div className="space-y-1 min-w-0">
+              <label htmlFor="interior-busca" className="text-xs text-muted-foreground">Buscar</label>
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <Input
+                  id="interior-busca"
+                  type="search"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Pedido, cliente ou fantasia"
+                  className="h-9 w-full min-w-0 pl-8 sm:w-[240px]"
+                />
+              </div>
+            </div>
+            <div className="flex items-end gap-2 min-w-0 col-span-2 sm:col-span-1 sm:ml-auto">
               {hasFilter && (
                 <Button
                   variant="ghost"
@@ -196,6 +219,7 @@ export default function InteriorDelivery() {
                     setVendedor(ALL);
                     setTransporte(ALL);
                     setData("");
+                    setBusca("");
                   }}
                 >
                   Limpar
@@ -215,7 +239,9 @@ export default function InteriorDelivery() {
 
           {!isLoading && !error && pedidos.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {filtrados.length} de {pedidos.length} pedidos
+              {buscando
+                ? `${filtrados.length} ${filtrados.length === 1 ? "resultado" : "resultados"} de ${pedidos.length} pedidos`
+                : `${filtrados.length} de ${pedidos.length} pedidos`}
             </p>
           )}
 
