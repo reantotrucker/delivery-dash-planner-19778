@@ -461,6 +461,48 @@ export type Database = {
         }
         Relationships: []
       }
+      interior_order_notes: {
+        Row: {
+          author_id: string
+          author_name: string
+          body: string
+          company_id: string
+          created_at: string
+          id: string
+          pedido_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          author_id?: string
+          author_name?: string
+          body: string
+          company_id: string
+          created_at?: string
+          id?: string
+          pedido_id: string
+          updated_at?: string
+        }
+        Update: {
+          author_id?: string
+          author_name?: string
+          body?: string
+          company_id?: string
+          created_at?: string
+          id?: string
+          pedido_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interior_order_notes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interior_reopened_orders: {
         Row: {
           motivo: string | null

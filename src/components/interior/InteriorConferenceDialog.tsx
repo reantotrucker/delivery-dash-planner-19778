@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, Trash2, Save, Send, AlertTriangle, Undo2, Package, Printer, RotateCcw } from "lucide-react";
 import { printInteriorLabel } from "@/lib/printInteriorLabel";
 import { SwipeConferenceRow } from "./SwipeConferenceRow";
+import { InteriorOrderNotes } from "./InteriorOrderNotes";
 import { useCompany } from "@/hooks/useCompany";
 import { useInteriorDraft } from "@/hooks/useInteriorDraft";
 import { interiorDraftVersion, restoreInteriorDraft } from "@/lib/interiorDraft";
@@ -384,6 +385,8 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
                   <p className="whitespace-pre-wrap break-words">{decodeHtml(pedido.observacao)}</p>
                 </div>
               )}
+
+              <InteriorOrderNotes pedidoId={pedido.id} />
 
               <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-sm table-fixed sm:table-auto">
