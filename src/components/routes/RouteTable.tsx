@@ -11,6 +11,8 @@ import { RouteSignatureDialog } from "./RouteSignatureDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { RouteOccurrenceDialog, Occurrence } from "./RouteOccurrenceDialog";
 import { ProductChecklistDialog } from "./ProductChecklistDialog";
+import { useRouteCardStates } from "@/hooks/useRouteConference";
+import { ROUTE_STATE_TOKEN } from "@/lib/routeConference";
 import { RouteEditDialog } from "./RouteEditDialog";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -82,26 +84,7 @@ export const RouteTable = ({ routes, onUpdate, isAdmin, isMotorista = false, isC
   const [rescheduleDate, setRescheduleDate] = useState(new Date().toISOString().split("T")[0]);
   const [reschedulePeriod, setReschedulePeriod] = useState<"MANHA" | "TARDE">("MANHA");
 
-  const { data: routeProductCounts = {} } = useQuery({
-    queryKey: ["route-product-counts"],
-    queryFn: async () => {
-      if (routes.length === 0) return {};
-      const { data, error } = await supabase
-        .from("route_products")
-        .select("route_id, checked, checked2")
-        .in("route_id", routes.map(r => r.id));
-      if (error) throw error;
-      const counts: Record<string, { total: number; checked: number; checked2: number }> = {};
-      (data as any[])?.forEach((p) => {
-        if (!counts[p.route_id]) counts[p.route_id] = { total: 0, checked: 0, checked2: 0 };
-        counts[p.route_id].total++;
-        if (p.checked) counts[p.route_id].checked++;
-        if (p.checked2) counts[p.route_id].checked2++;
-      });
-      return counts;
-    },
-    enabled: routes.length > 0,
-  });
+  const routeProductCounts = useRouteCardStates(routes.map((r) => r.id));
 
   const { data: occurrences = [], refetch: refetchOccurrences } = useQuery({
     queryKey: ["route-occurrences", routes.map(r => r.id)],
@@ -346,6 +329,7 @@ export const RouteTable = ({ routes, onUpdate, isAdmin, isMotorista = false, isC
         {routes.map((route, index) => {
           const routeOccurrences = occurrences.filter(o => o.route_id === route.id);
           const productCount = routeProductCounts[route.id];
+          const cardState = productCount?.state ?? null;
           const paymentStyle = getPaymentBadgeStyle(route.payment_method?.name);
           const driverColor = route.driver?.color;
           const { maps: mapsLink, waze: wazeLink } = buildLocationLinks(route);
@@ -357,6 +341,8 @@ export const RouteTable = ({ routes, onUpdate, isAdmin, isMotorista = false, isC
             <Card
               key={route.id}
               className={`relative overflow-hidden flex transition-all hover:border-border/80 ${route.urgent ? "ring-2 ring-red-500/50" : ""} ${route.is_boat ? "border-2 border-sky-500 bg-sky-500/10" : ""}`}
+              data-route-state={cardState?.kind}
+              style={cardState ? { backgroundColor: `hsl(var(${ROUTE_STATE_TOKEN[cardState.kind]}) / 0.18)`, borderColor: `hsl(var(${ROUTE_STATE_TOKEN[cardState.kind]}))` } : undefined}
             >
               {/* Driver color accent bar */}
               <div
@@ -380,6 +366,15 @@ export const RouteTable = ({ routes, onUpdate, isAdmin, isMotorista = false, isC
               <div className="flex flex-col sm:flex-row flex-1 min-w-0">
                 {/* LEFT: Routing Info */}
                 <div className="p-4 flex-1 min-w-0 flex flex-col justify-between sm:border-r border-dashed border-border">
+                  {cardState && (
+                    <p
+                      data-testid="route-card-state"
+                      className="mb-2 rounded px-2 py-1 text-xs font-bold text-black"
+                      style={{ backgroundColor: `hsl(var(${ROUTE_STATE_TOKEN[cardState.kind]}))` }}
+                    >
+                      {cardState.label}
+                    </p>
+                  )}
                   <div className="flex justify-between items-start gap-2 mb-3">
                     <div className="min-w-0">
                       <span className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-0.5">

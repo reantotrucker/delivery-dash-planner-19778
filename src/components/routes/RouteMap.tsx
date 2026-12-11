@@ -4,6 +4,8 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useCompany } from "@/hooks/useCompany";
 import { spreadVehicleMarkers } from "@/lib/spreadVehicleMarkers";
+import { useRouteCardStates } from "@/hooks/useRouteConference";
+import { ROUTE_STATE_TOKEN } from "@/lib/routeConference";
 
 const ORIGIN_MANAUS = {
   lat: -3.0235401,
@@ -101,12 +103,13 @@ function LiveVehicles({ vehicles }: { vehicles: LiveVehicleMarker[] }) {
   })}</>;
 }
 
-function createNumberedIcon(number: number, color: string) {
+function createNumberedIcon(number: number, color: string, ring?: string) {
   return L.divIcon({
     className: "custom-marker",
     html: `<div style="
       background-color: ${color};
       color: white;
+      box-sizing: border-box;
       width: 28px;
       height: 28px;
       border-radius: 50%;
@@ -115,7 +118,7 @@ function createNumberedIcon(number: number, color: string) {
       justify-content: center;
       font-weight: bold;
       font-size: 12px;
-      border: 2px solid white;
+      border: ${ring ? `4px solid ${ring}` : "2px solid white"};
       box-shadow: 0 2px 6px rgba(0,0,0,0.4);
     ">${number}</div>`,
     iconSize: [28, 28],
@@ -190,6 +193,7 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
   const markerRefs = useRef<Record<string, L.Marker | null>>({});
   const { company } = useCompany();
   const ORIGIN = company?.slug === "uniprint_bv" ? ORIGIN_BOA_VISTA : ORIGIN_MANAUS;
+  const routeStates = useRouteCardStates(driverGroups.flatMap((g) => g.coordinates.map((c) => c.id)));
 
   return (
     <MapContainer
@@ -250,12 +254,15 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
             />
 
             {/* Numbered markers */}
-            {group.coordinates.map((coord) => (
+            {group.coordinates.map((coord) => {
+              const state = routeStates[coord.id]?.state ?? null;
+              const stateColor = state ? `hsl(var(${ROUTE_STATE_TOKEN[state.kind]}))` : undefined;
+              return (
               <Marker
                 key={coord.id}
                 ref={(m) => { markerRefs.current[coord.id] = m; }}
                 position={[coord.lat, coord.lng]}
-                icon={createNumberedIcon(coord.order, group.color)}
+                icon={createNumberedIcon(coord.order, group.color, stateColor)}
               >
                 <Popup>
                   <strong>
@@ -264,6 +271,12 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
                   <br />
                   {coord.address}
                   <br />
+                  {state && (
+                    <>
+                      <strong style={{ background: stateColor, color: "#000", padding: "1px 4px", borderRadius: 4 }}>{state.label}</strong>
+                      <br />
+                    </>
+                  )}
                   {coord.approximate && (
                     <>
                       <em style={{ color: "#b45309" }}>Localização aproximada (centro do bairro)</em>
@@ -275,7 +288,8 @@ export function RouteMap({ driverGroups, trail, vehicles, connectOrigin = true, 
                   </span>
                 </Popup>
               </Marker>
-            ))}
+              );
+            })}
           </div>
         );
       })}

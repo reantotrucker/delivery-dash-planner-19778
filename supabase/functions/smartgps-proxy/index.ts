@@ -1,5 +1,6 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { normalizeSpeed } from '../_shared/speed.ts'
 
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 export const normalizePlate = (p: string) => (p || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/I/g, '1')
@@ -110,7 +111,7 @@ Deno.serve(async (req) => {
       const result = (vs ?? []).map((v: any) => {
         const d: any = byId.get(String(v.smartgps_device_id))
         return { vehicle_id: v.id, plate: v.plate, apelido: v.apelido ?? null, foto_url: v.foto_url ?? null, vehicle_type: v.vehicle_type ?? 'carro', device_id: v.smartgps_device_id,
-          lat: d?.lat ?? null, lng: d?.lng ?? null, speed: d?.speed ?? null, time: d?.time ?? null,
+          lat: d?.lat ?? null, lng: d?.lng ?? null, speed: normalizeSpeed(d?.speed), time: d?.time ?? null,
           online: d?.online ?? null, ignition: d?.ignition ?? null, course: d?.course ?? null }
       })
       return json({ vehicles: result })

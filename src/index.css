@@ -37,6 +37,9 @@ All colors MUST be HSL.
 
     --live-vehicle-moving: 142.12765957446808 76.21621621621621% 36.27450980392157%;
     --live-vehicle-stopped: 0 72.22222222222223% 50.588235294117645%;
+    --live-vehicle-unknown: 220 9% 46%;
+    --route-conferring: 45 93% 47%;
+    --route-separated: 142 71% 45%;
 
     --warning: 45 100% 55%;
     --warning-foreground: 0 0% 10%;

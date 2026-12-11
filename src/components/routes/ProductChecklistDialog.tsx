@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCompany } from "@/hooks/useCompany";
+import { notifyRouteCheckChanged, setConferringRoute, useRouteConferring } from "@/hooks/useRouteConference";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -62,6 +65,24 @@ export const ProductChecklistDialog = ({
     staleTime: Infinity,
   });
 
+  const { data: myName = "" } = useQuery({
+    queryKey: ["meu-nome", currentUser?.id],
+    enabled: !!currentUser?.id,
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("full_name, email").eq("id", currentUser!.id).maybeSingle();
+      return (data?.full_name && data.full_name.trim()) || data?.email || currentUser?.email || "";
+    },
+  });
+
+  // Mostra aos outros usuários, em tempo real, que esta rota está em conferência (não bloqueia ninguém)
+  const { companyId } = useCompany();
+  useRouteConferring(companyId);
+  useEffect(() => {
+    if (!open || !currentUser?.id) return;
+    setConferringRoute({ user_id: currentUser.id, nome: myName || currentUser.email || "Alguém", route_id: routeId });
+    return () => setConferringRoute(null);
+  }, [open, routeId, currentUser?.id, currentUser?.email, myName]);
+
   // Fetch profile names for all checked_by user ids (both checks)
   const allCheckedByIds = [
     ...new Set(
@@ -95,20 +116,24 @@ export const ProductChecklistDialog = ({
 
   const toggleCheck1 = useMutation({
     mutationFn: async ({ productId, checked }: { productId: string; checked: boolean }) => {
-      const { error } = await supabase
+      const query = supabase
         .from("route_products")
         .update({
           checked,
           checked_at: checked ? new Date().toISOString() : null,
           checked_by: checked ? currentUser?.id ?? null : null,
+          checked_by_name: checked ? myName || currentUser?.email || null : null,
         })
         .eq("id", productId);
+      // Vários usuários podem separar ao mesmo tempo: vale quem marcou primeiro
+      const { error } = await (checked ? query.eq("checked", false) : query);
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["route-products", routeId] });
       queryClient.invalidateQueries({ queryKey: ["profiles-for-checklist"] });
       queryClient.invalidateQueries({ queryKey: ["route-product-counts"] });
+      notifyRouteCheckChanged();
     },
     onError: () => {
       toast({ title: "Erro ao atualizar 1ª conferência", variant: "destructive" });
@@ -131,6 +156,7 @@ export const ProductChecklistDialog = ({
       queryClient.invalidateQueries({ queryKey: ["route-products", routeId] });
       queryClient.invalidateQueries({ queryKey: ["profiles-for-checklist"] });
       queryClient.invalidateQueries({ queryKey: ["route-product-counts"] });
+      notifyRouteCheckChanged();
     },
     onError: () => {
       toast({ title: "Erro ao atualizar 2ª conferência", variant: "destructive" });

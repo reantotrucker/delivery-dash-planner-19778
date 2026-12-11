@@ -13,6 +13,14 @@ import { Card } from "@/components/ui/card";
 import { Radio, MapPin } from "lucide-react";
 import { useVehiclePhotoUrls } from "@/hooks/useVehiclePhotoUrls";
 import { smartgpsUtcToManaus } from "@/lib/manausTime";
+import { useRouteCardStates } from "@/hooks/useRouteConference";
+import { ROUTE_STATE_TOKEN } from "@/lib/routeConference";
+import { normalizeSpeed } from "../../supabase/functions/_shared/speed";
+
+/** Verde em movimento, vermelho parado, cinza sem dado de velocidade. */
+const speedColor = (speed: number | null) =>
+  `hsl(var(${speed == null ? "--live-vehicle-unknown" : speed > 0 ? "--live-vehicle-moving" : "--live-vehicle-stopped"}))`;
+const speedText = (speed: number | null) => (speed == null ? "sem dado de velocidade" : `${Math.round(speed)} km/h`);
 
 type Period = "MANHA" | "TARDE";
 const PERIOD_TIMES: Record<Period, [string, string]> = { MANHA: ["06:00", "12:00"], TARDE: ["12:00", "19:00"] };
@@ -88,6 +96,7 @@ export default function LiveRoute() {
     },
   });
 
+  const routeStates = useRouteCardStates((routes.data ?? []).map((r) => r.id));
   const queryClient = useQueryClient();
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
   // Geocodifica (em segundo plano) rotas sem coordenadas; falhas são silenciosas
@@ -119,8 +128,8 @@ export default function LiveRoute() {
           label: nameOf(v),
           kind: v.vehicle_type === "moto" ? "moto" : "carro",
           photoUrl: photoOf(v),
-          color: Number(v.speed) > 0 ? "hsl(var(--live-vehicle-moving))" : "hsl(var(--live-vehicle-stopped))",
-          detail: `${Math.round(Number(v.speed) || 0)} km/h${v.time ? ` · ${smartgpsUtcToManaus(v.time)} (horário de Manaus)` : ""}`,
+          color: speedColor(normalizeSpeed(v.speed)),
+          detail: `${speedText(normalizeSpeed(v.speed))}${v.time ? ` · ${smartgpsUtcToManaus(v.time)} (horário de Manaus)` : ""}`,
         })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [vehicles, vehicleId, photos.data],
@@ -212,7 +221,7 @@ export default function LiveRoute() {
                     </span>
                   </span>
                   <span className="w-2/5 shrink-0 whitespace-normal break-words text-right text-xs text-muted-foreground">
-                    {v.lat == null ? "sem posição" : `${Math.round(Number(v.speed) || 0)} km/h`}
+                    {v.lat == null ? "sem posição" : speedText(normalizeSpeed(v.speed))}
                     {v.lat != null && v.time && (
                       <span className="block">{smartgpsUtcToManaus(v.time)} (horário de Manaus)</span>
                     )}
@@ -227,9 +236,14 @@ export default function LiveRoute() {
               </p>
               {history.isFetching && <p className="text-xs text-muted-foreground">Carregando trajeto…</p>}
               {routes.data?.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma rota neste período.</p>}
-              {routes.data?.map((r, i) => (
+              {routes.data?.map((r, i) => {
+                const cardState = routeStates[r.id]?.state ?? null;
+                const stateToken = cardState ? ROUTE_STATE_TOKEN[cardState.kind] : null;
+                return (
                 <div
                   key={r.id}
+                  data-route-state={cardState?.kind}
+                  style={stateToken ? { backgroundColor: `hsl(var(${stateToken}) / 0.18)`, borderColor: `hsl(var(${stateToken}))` } : undefined}
                   className="cursor-pointer rounded border p-2 text-sm hover:bg-muted"
                   onClick={() => {
                     if (coordsFromLink(r.location_link) || (r.latitude != null && r.longitude != null)) setFocus({ id: r.id, nonce: Date.now() });
@@ -239,12 +253,18 @@ export default function LiveRoute() {
                     <span className="font-semibold">#{i + 1} {r.client_trade_name || r.client}</span>
                     {statusBadge(r.status)}
                   </div>
+                  {cardState && stateToken && (
+                    <p data-testid="route-card-state" className="my-1 rounded px-2 py-0.5 text-xs font-bold text-black" style={{ backgroundColor: `hsl(var(${stateToken}))` }}>
+                      {cardState.label}
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">{[r.address, r.neighborhood].filter(Boolean).join(" · ")}</p>
                   {(coordsFromLink(r.location_link) || r.latitude != null) && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-primary"><MapPin className="h-3 w-3" /> no mapa</p>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>
