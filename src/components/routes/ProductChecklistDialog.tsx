@@ -148,7 +148,8 @@ export const ProductChecklistDialog = ({
           checked2,
           checked2_at: checked2 ? new Date().toISOString() : null,
           checked2_by: checked2 ? currentUser?.id ?? null : null,
-        } as any)
+          checked2_by_name: checked2 ? myName || currentUser?.email || null : null,
+        })
         .eq("id", productId);
       if (error) throw error;
     },

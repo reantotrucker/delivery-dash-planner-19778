@@ -103,7 +103,7 @@ export function useRouteConferring(companyId: string | null | undefined) {
 
 export type RouteCardInfo = RouteProductSummary & { state: RouteCardState };
 
-/** Progresso das conferências e situação (em conferência / separado) de cada rota. */
+/** Progresso das conferências e situação (em conferência / separado / conferido) de cada rota. */
 export function useRouteCardStates(routeIds: string[]): Record<string, RouteCardInfo> {
   const { companyId } = useCompany();
   const conferring = useRouteConferring(companyId);
@@ -118,7 +118,7 @@ export function useRouteCardStates(routeIds: string[]): Record<string, RouteCard
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase
           .from("route_products")
-          .select("route_id, checked, checked2, checked_at, checked_by_name")
+          .select("route_id, checked, checked2, checked_at, checked_by_name, checked2_at, checked2_by_name")
           .in("route_id", ids)
           .order("id")
           .range(from, from + 999);

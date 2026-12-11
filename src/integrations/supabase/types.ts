@@ -704,6 +704,7 @@ export type Database = {
           checked2: boolean
           checked2_at: string | null
           checked2_by: string | null
+          checked2_by_name: string | null
           code: string | null
           created_at: string
           family: string | null
@@ -724,6 +725,7 @@ export type Database = {
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
+          checked2_by_name?: string | null
           code?: string | null
           created_at?: string
           family?: string | null
@@ -743,6 +745,7 @@ export type Database = {
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
+          checked2_by_name?: string | null
           code?: string | null
           created_at?: string
           family?: string | null

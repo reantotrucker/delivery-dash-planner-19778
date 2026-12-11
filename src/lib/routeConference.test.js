@@ -22,6 +22,20 @@ describe("route card conference state", () => {
     const s = summarizeRouteProducts([{ checked: false }]);
     expect(routeCardState(s, ["Ana", "Bruno"])).toEqual({ kind: "conferindo", label: "Em conferência por Ana, Bruno" });
   });
+  test("route with every product's second check is 'Conferido' and names who checked last", () => {
+    const s = summarizeRouteProducts([
+      { checked: true, checked_at: "2026-12-11T12:01:00Z", checked_by_name: "Ana", checked2: true, checked2_at: "2026-12-11T13:00:00Z", checked2_by_name: "Bia" },
+      { checked: true, checked_at: "2026-12-11T12:02:00Z", checked_by_name: "Ana", checked2: true, checked2_at: "2026-12-11T13:09:00Z", checked2_by_name: "Davi" },
+    ]);
+    expect(routeCardState(s, ["Carlos"])).toEqual({ kind: "conferido", label: "Conferido por Davi" });
+  });
+  test("route missing one second check stays 'Separado'", () => {
+    const s = summarizeRouteProducts([
+      { checked: true, checked_at: "2026-12-11T12:01:00Z", checked_by_name: "Ana", checked2: true, checked2_at: "2026-12-11T13:00:00Z", checked2_by_name: "Bia" },
+      { checked: true, checked_at: "2026-12-11T12:02:00Z", checked_by_name: "Ana", checked2: false },
+    ]);
+    expect(routeCardState(s, ["Carlos"])).toEqual({ kind: "separado", label: "Separado por Ana" });
+  });
   test("several users can check the same route; the same user counts once", () => {
     expect(conferringByRoute([
       { user_id: "1", nome: "Ana", route_id: "r1" },
