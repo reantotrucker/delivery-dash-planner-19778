@@ -8,6 +8,8 @@ export interface InteriorNote {
   author_name: string;
   created_at: string;
   updated_at: string;
+  edited_by: string | null;
+  edited_by_name: string | null;
 }
 
 export interface NoteViewer {
@@ -19,12 +21,11 @@ export interface NoteViewer {
 /** Same rule as the conference itself: comercial is read-only, admin always writes. */
 export const canWriteNotes = (v: NoteViewer) => !!v.userId && (!v.isComercial || v.isAdmin);
 
-/** Only the author edits the text, so a note never shows words its author did not write. */
-export const canEditNote = (note: Pick<InteriorNote, "author_id">, v: NoteViewer) =>
-  canWriteNotes(v) && note.author_id === v.userId;
+/** Anyone who may confer the order edits any note; the last editor is recorded on the note. */
+export const canEditNote = (v: NoteViewer) => canWriteNotes(v);
 
-export const canDeleteNote = (note: Pick<InteriorNote, "author_id">, v: NoteViewer) =>
-  !!v.userId && (v.isAdmin || canEditNote(note, v));
+/** Deleting removes the record of who wrote what, so it is admin-only. */
+export const canDeleteNote = (v: NoteViewer) => !!v.userId && v.isAdmin;
 
 /** Trimmed text when it can be saved, otherwise null. */
 export const cleanNoteBody = (text: string) => {

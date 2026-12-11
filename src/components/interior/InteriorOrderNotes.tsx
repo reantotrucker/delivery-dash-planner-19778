@@ -28,7 +28,7 @@ import {
   noteWasEdited,
 } from "@/lib/interiorNotes";
 
-const COLUMNS = "id, pedido_id, body, author_id, author_name, created_at, updated_at";
+const COLUMNS = "id, pedido_id, body, author_id, author_name, created_at, updated_at, edited_by, edited_by_name";
 
 export function InteriorOrderNotes({ pedidoId }: { pedidoId: string }) {
   const qc = useQueryClient();
@@ -128,10 +128,15 @@ export function InteriorOrderNotes({ pedidoId }: { pedidoId: string }) {
               <li key={n.id} className="rounded-md bg-muted/40 p-2 text-sm min-w-0" data-testid="interior-nota">
                 <div className="flex items-start gap-2">
                   <p className="flex-1 min-w-0 text-[11px] text-muted-foreground break-words">
-                    <b className="text-foreground">{n.author_name || "Usuário"}</b> · {fmtDateTime(n.created_at)}
-                    {noteWasEdited(n) ? ` · editada em ${fmtDateTime(n.updated_at)}` : ""}
+                    criada por <b className="text-foreground">{n.author_name || "Usuário"}</b> · {fmtDateTime(n.created_at)}
+                    {noteWasEdited(n) && (
+                      <>
+                        {" · editada por "}
+                        <b className="text-foreground">{n.edited_by_name || "Usuário"}</b> · {fmtDateTime(n.updated_at)}
+                      </>
+                    )}
                   </p>
-                  {!editing && canEditNote(n, viewer) && (
+                  {!editing && canEditNote(viewer) && (
                     <Button
                       size="icon"
                       variant="ghost"
@@ -146,7 +151,7 @@ export function InteriorOrderNotes({ pedidoId }: { pedidoId: string }) {
                       <Pencil className="w-4 h-4" />
                     </Button>
                   )}
-                  {!editing && canDeleteNote(n, viewer) && (
+                  {!editing && canDeleteNote(viewer) && (
                     <Button
                       size="icon"
                       variant="ghost"

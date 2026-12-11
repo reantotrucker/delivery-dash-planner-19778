@@ -468,6 +468,8 @@ export type Database = {
           body: string
           company_id: string
           created_at: string
+          edited_by: string | null
+          edited_by_name: string | null
           id: string
           pedido_id: string
           updated_at: string
@@ -479,6 +481,8 @@ export type Database = {
           body: string
           company_id: string
           created_at?: string
+          edited_by?: string | null
+          edited_by_name?: string | null
           id?: string
           pedido_id: string
           updated_at?: string
@@ -489,6 +493,8 @@ export type Database = {
           body?: string
           company_id?: string
           created_at?: string
+          edited_by?: string | null
+          edited_by_name?: string | null
           id?: string
           pedido_id?: string
           updated_at?: string
