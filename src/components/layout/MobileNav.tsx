@@ -1,7 +1,8 @@
-import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag } from "lucide-react";
+import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag, FileDown } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
+import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
 import { useCompany } from "@/hooks/useCompany";
 
 const navItems = [
@@ -13,6 +14,7 @@ const navItems = [
   { title: "Interior", url: "/interior", icon: Ship, adminOnly: false, stockOnly: true },
   { title: "Ao vivo", url: "/live-route", icon: Radio, adminOnly: false, stockOnly: true },
   { title: "Etiqueta", url: "/labels", icon: Tag, adminOnly: false },
+  { title: "Omie", url: "/omie-import", icon: FileDown, adminOnly: false, omieCheckers: true, hideWhenExpedition: true },
   
   { title: "Lojas", url: "/comparison", icon: GitCompare, adminOnly: true },
   { title: "Relatórios", url: "/reports", icon: BarChart3, adminOnly: false },
@@ -21,7 +23,7 @@ const navItems = [
 ];
 
 export function MobileNav() {
-  const { user, isAdmin, signOut } = useAuth();
+  const { user, role, isAdmin, signOut } = useAuth();
   const { hasExpedition, company } = useCompany();
   const location = useLocation();
 
@@ -31,6 +33,8 @@ export function MobileNav() {
     .filter(
       (item) =>
         (!item.adminOnly || isAdmin) &&
+        (!(item as { omieCheckers?: boolean }).omieCheckers || canCheckOmieInvoice(role)) &&
+        !((item as { hideWhenExpedition?: boolean }).hideWhenExpedition && hasExpedition) &&
         (!item.expeditionOnly || hasExpedition) &&
         (!(item as { stockOnly?: boolean }).stockOnly || company?.slug === "stock360")
     )

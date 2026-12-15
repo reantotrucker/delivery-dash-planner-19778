@@ -12,6 +12,7 @@ import Auth from "./pages/Auth";
 import ResetPassword from "./pages/ResetPassword";
 import UserManagement from "./pages/UserManagement";
 import OmieImport from "./pages/OmieImport";
+import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
 import Locations from "./pages/Locations";
 import DailySummary from "./pages/DailySummary";
 import StoreComparison from "./pages/StoreComparison";
@@ -28,15 +29,15 @@ import { CompanyProvider } from "./hooks/useCompany";
 
 const queryClient = new QueryClient();
 
-const ProtectedWithLayout = ({ children, requireAdmin = false }: { children: React.ReactNode; requireAdmin?: boolean }) => {
+const ProtectedWithLayout = ({ children, requireAdmin = false, allow }: { children: React.ReactNode; requireAdmin?: boolean; allow?: (role: string | null) => boolean }) => {
   const { user } = useAuth();
   
   if (!user) {
-    return <ProtectedRoute requireAdmin={requireAdmin}>{children}</ProtectedRoute>;
+    return <ProtectedRoute requireAdmin={requireAdmin} allow={allow}>{children}</ProtectedRoute>;
   }
   
   return (
-    <ProtectedRoute requireAdmin={requireAdmin}>
+    <ProtectedRoute requireAdmin={requireAdmin} allow={allow}>
       <AppLayout>{children}</AppLayout>
     </ProtectedRoute>
   );
@@ -111,7 +112,7 @@ const App = () => (
             <Route
               path="/omie-import"
               element={
-                <ProtectedWithLayout requireAdmin>
+                <ProtectedWithLayout allow={canCheckOmieInvoice}>
                   <OmieImport />
                 </ProtectedWithLayout>
               }

@@ -127,6 +127,13 @@
       "when": 1797013583565,
       "tag": "0017_interior_order_notes_last_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797344164296,
+      "tag": "0018_omie_invoice_checks",
+      "breakpoints": true
     }
   ]
 }

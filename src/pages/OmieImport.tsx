@@ -6,6 +6,8 @@ import { format, parse, isWithinInterval, startOfDay, endOfDay, subDays } from "
 import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveCompanyId, getActiveCity } from "@/lib/company";
+import { useAuth } from "@/hooks/useAuth";
+import { canDistributeRoutes, checkForProduct, countChecked, normalizeNfNumber as nfKey, routeProductRows, type InvoiceCheck } from "@/lib/omieInvoiceChecks";
 import { normalizeBairro, zonaManaus, ZONA_ORDER } from "@/lib/manausZones";
 import { DriverSuggestionBox } from "@/components/DriverSuggestionBox";
 import { RouteEditDialog } from "@/components/routes/RouteEditDialog";
@@ -21,7 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
-import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil } from "lucide-react";
+import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -96,6 +98,9 @@ interface OmieResponse {
 
 export default function OmieImport() {
   const queryClient = useQueryClient();
+  const { role } = useAuth();
+  // Só o gestor cria e distribui rotas; os demais perfis com acesso apenas conferem os produtos.
+  const canDistribute = canDistributeRoutes(role);
   const [currentPage, setCurrentPage] = useState<number | null>(null);
 
   const [dialogPeriod, setDialogPeriod] = useState<'MANHA' | 'TARDE'>('MANHA');
@@ -350,6 +355,67 @@ export default function OmieImport() {
     };
   }, [nfeQuery.data, nfceQuery.data]);
 
+  // 1ª conferência feita nas notas (antes de a rota existir)
+  const checkKey = (inv: Pick<OmieInvoice, 'docType' | 'number'>) => `${inv.docType ?? 'nfe'}:${nfKey(inv.number)}`;
+  const listedNfNumbers = useMemo(
+    () => Array.from(new Set((data?.invoices ?? []).map((i) => nfKey(i.number)))).sort(),
+    [data?.invoices],
+  );
+  const fetchInvoiceChecks = async (numbers: string[]): Promise<InvoiceCheck[]> => {
+    const rows: InvoiceCheck[] = [];
+    for (let i = 0; i < numbers.length; i += 150) {
+      let from = 0;
+      while (true) {
+        const { data: page, error } = await (supabase as any)
+          .from('omie_invoice_checks')
+          .select('doc_type, nf_number, item_index, product_code, product_name, checked_by, checked_by_name, checked_at')
+          .eq('company_id', getActiveCompanyId())
+          .in('nf_number', numbers.slice(i, i + 150))
+          .order('id')
+          .range(from, from + 999);
+        if (error) throw error;
+        rows.push(...((page ?? []) as InvoiceCheck[]));
+        if (!page || page.length < 1000) break;
+        from += page.length;
+      }
+    }
+    return rows;
+  };
+  const invoiceChecksQuery = useQuery({
+    queryKey: ['omie-invoice-checks', getActiveCompanyId(), listedNfNumbers],
+    queryFn: () => fetchInvoiceChecks(listedNfNumbers),
+    enabled: listedNfNumbers.length > 0,
+    refetchInterval: 30000,
+  });
+  const checksByInvoice = useMemo(() => {
+    const map = new Map<string, InvoiceCheck[]>();
+    (invoiceChecksQuery.data ?? []).forEach((c) => {
+      const k = `${c.doc_type}:${c.nf_number}`;
+      map.set(k, [...(map.get(k) ?? []), c]);
+    });
+    return map;
+  }, [invoiceChecksQuery.data]);
+
+  const toggleCheckMutation = useMutation({
+    mutationFn: async ({ invoice, index, product, checked }: { invoice: OmieInvoice; index: number; product: OmieProduct; checked: boolean }) => {
+      const table = (supabase as any).from('omie_invoice_checks');
+      const where = { company_id: getActiveCompanyId(), doc_type: invoice.docType ?? 'nfe', nf_number: nfKey(invoice.number), item_index: index };
+      if (checked) {
+        // Quem marcou primeiro vale: uma segunda marcação do mesmo produto é ignorada.
+        const { error } = await table.upsert(
+          { ...where, product_code: product.code || null, product_name: product.name },
+          { onConflict: 'company_id,doc_type,nf_number,item_index', ignoreDuplicates: true },
+        );
+        if (error) throw error;
+      } else {
+        const { error } = await table.delete().match(where);
+        if (error) throw error;
+      }
+    },
+    onError: () => toast.error('Não consegui salvar a conferência. Tente de novo.'),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['omie-invoice-checks'] }),
+  });
+
 
   // Filter invoices by date range and search term client-side
   const filteredInvoices = useMemo(() => {
@@ -453,15 +519,16 @@ export default function OmieImport() {
       // Save products if available
       if (invoice.products && invoice.products.length > 0 && data && data.length > 0) {
         const routeId = data[0].id;
-        const productRows = invoice.products.map((p) => ({
-          route_id: routeId,
-          name: p.name,
-          code: p.code || null,
-          quantity: p.quantity,
-          unit: p.unit || 'UN',
-          unit_value: p.unitValue || null,
-          total_value: p.totalValue || null,
-        }));
+        // A 1ª conferência feita na nota segue para a rota, com o nome de quem conferiu.
+        let checks: InvoiceCheck[] = [];
+        try {
+          const docType = invoice.docType ?? 'nfe';
+          checks = (await fetchInvoiceChecks([nfKey(invoice.number)])).filter((c) => c.doc_type === docType);
+        } catch (e) {
+          console.error('Error reading invoice checks:', e);
+          toast.warning('A rota foi criada, mas não consegui trazer a conferência feita na nota.');
+        }
+        const productRows = routeProductRows(routeId, invoice.products, checks);
         const { error: prodError } = await supabase
           .from('route_products')
           .insert(productRows);
@@ -729,9 +796,12 @@ export default function OmieImport() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Importar do Omie</h1>
           <p className="text-muted-foreground">
-            Busque notas fiscais do Omie e crie rotas de entrega automaticamente
+            {canDistribute
+              ? 'Busque notas fiscais do Omie e crie rotas de entrega automaticamente'
+              : 'Abra uma nota para fazer a 1ª conferência dos produtos'}
           </p>
         </div>
+        {canDistribute && (
         <div>
           <input
             type="file"
@@ -758,9 +828,11 @@ export default function OmieImport() {
             )}
           </Button>
         </div>
+        )}
       </div>
 
       {/* Painel: rotas de hoje por motorista */}
+      {canDistribute && (
       <Card className="sticky top-0 z-30 shadow-lg">
         <CardHeader className="py-2 flex flex-row items-center justify-between gap-2 space-y-0">
           <div>
@@ -850,6 +922,7 @@ export default function OmieImport() {
         </CardContent>
         )}
       </Card>
+      )}
 
       {/* Filtros */}
       <Card>
@@ -1006,6 +1079,10 @@ export default function OmieImport() {
                     }`}
                     onClick={() => {
                       if (invoice.canceled) return;
+                      if (!canDistribute) {
+                        setProductsInvoice(invoice);
+                        return;
+                      }
                       if (importedNfNumbers.has(normalizeNfNumber(invoice.number))) {
                         openRouteEditor(invoice.number);
                         return;
@@ -1048,6 +1125,7 @@ export default function OmieImport() {
                                 </span>
                               );
                               if (!r) return badge;
+                              if (!canDistribute) return badge;
                               return (
                                 <>
                                 <Tooltip>
@@ -1068,6 +1146,17 @@ export default function OmieImport() {
                                 </Tooltip>
                                 {editBtn}
                                 </>
+                              );
+                            })()}
+
+                            {(() => {
+                              const total = invoice.products?.length ?? 0;
+                              const done = countChecked(checksByInvoice.get(checkKey(invoice)), invoice.products);
+                              if (!total || !done) return null;
+                              return (
+                                <Badge data-testid="nota-conferencia" variant="outline" className="text-xs border-green-500 text-green-600 dark:text-green-400">
+                                  <Check className="w-3 h-3 mr-1" />1ª conf. {done}/{total}
+                                </Badge>
                               );
                             })()}
 
@@ -1358,27 +1447,89 @@ export default function OmieImport() {
           <DialogHeader>
             <DialogTitle>Produtos - NF #{productsInvoice?.number}</DialogTitle>
           </DialogHeader>
-          {productsInvoice?.products && (
-            <ScrollArea className="max-h-[400px]">
-              <div className="space-y-2">
-                {productsInvoice.products.map((product, idx) => (
-                  <div key={idx} className="p-3 rounded-lg border bg-muted/30 space-y-1">
-                    <p className="font-medium text-sm break-words whitespace-normal">{product.name}</p>
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs text-muted-foreground">
-                        {product.code && <span>Cód: {product.code}</span>}
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="font-semibold text-sm">{product.quantity} {product.unit}</span>
-                        <span className="text-xs text-muted-foreground ml-2">{formatBRL(product.unitValue)} un.</span>
-                        <span className="text-xs font-medium text-primary ml-2">{formatBRL(product.totalValue)}</span>
-                      </div>
-                    </div>
+          {productsInvoice && (() => {
+            const products = productsInvoice.products ?? [];
+            // Nota extraída de foto/PDF não tem número da Omie: sem conferência prévia.
+            const isOmieInvoice = productsInvoice.id !== 'extract';
+            const routeCreated = isOmieInvoice && importedNfNumbers.has(normalizeNfNumber(productsInvoice.number));
+            const checks = checksByInvoice.get(checkKey(productsInvoice));
+            const done = countChecked(checks, products);
+            if (products.length === 0) {
+              return <p className="text-sm text-muted-foreground">Esta nota não trouxe produtos da Omie.</p>;
+            }
+            return (
+              <>
+                {isOmieInvoice && (
+                  <p className="text-xs text-muted-foreground" data-testid="nota-conferencia-resumo">
+                    {routeCreated
+                      ? 'A rota desta nota já foi criada. A conferência continua na tela de Rotas.'
+                      : `1ª conferência: ${done} de ${products.length}. Toque no produto para marcar.`}
+                  </p>
+                )}
+                <ScrollArea className="max-h-[400px]">
+                  <div className="space-y-2">
+                    {products.map((product, idx) => {
+                      const check = isOmieInvoice ? checkForProduct(checks, idx, product) : null;
+                      const canToggle = isOmieInvoice && !routeCreated;
+                      const body = (
+                        <>
+                          <div className="flex items-start gap-2">
+                            {isOmieInvoice && (
+                              <span
+                                className={cn(
+                                  "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border",
+                                  check ? "border-green-500 bg-green-500 text-white" : "border-muted-foreground/40",
+                                )}
+                              >
+                                {check && <Check className="h-3.5 w-3.5" />}
+                              </span>
+                            )}
+                            <p className="font-medium text-sm break-words whitespace-normal">{product.name}</p>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <div className="text-xs text-muted-foreground">
+                              {product.code && <span>Cód: {product.code}</span>}
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="font-semibold text-sm">{product.quantity} {product.unit}</span>
+                              <span className="text-xs text-muted-foreground ml-2">{formatBRL(product.unitValue)} un.</span>
+                              <span className="text-xs font-medium text-primary ml-2">{formatBRL(product.totalValue)}</span>
+                            </div>
+                          </div>
+                          {check && (
+                            <p className="text-xs text-green-600 dark:text-green-400">
+                              1ª conferência por {check.checked_by_name || 'Usuário'} · {format(new Date(check.checked_at), "dd/MM/yy, HH:mm")}
+                            </p>
+                          )}
+                        </>
+                      );
+                      const cls = cn(
+                        "w-full text-left p-3 rounded-lg border space-y-1",
+                        check ? "border-green-500 bg-green-500/10" : "bg-muted/30",
+                      );
+                      return canToggle ? (
+                        <button
+                          key={idx}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={!!check}
+                          aria-label={`1ª conferência: ${product.name}`}
+                          data-testid="nota-produto"
+                          disabled={toggleCheckMutation.isPending}
+                          className={cn(cls, "transition-colors hover:border-green-500/60 disabled:opacity-70")}
+                          onClick={() => toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: !check })}
+                        >
+                          {body}
+                        </button>
+                      ) : (
+                        <div key={idx} data-testid="nota-produto" className={cls}>{body}</div>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-            </ScrollArea>
-          )}
+                </ScrollArea>
+              </>
+            );
+          })()}
           <DialogFooter>
             <Button variant="outline" onClick={() => setProductsInvoice(null)}>
               Fechar

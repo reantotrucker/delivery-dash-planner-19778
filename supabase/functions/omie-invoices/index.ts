@@ -1062,14 +1062,15 @@ serve(async (req) => {
       }
       userId = userData.user.id;
 
-      // Require admin, comercial or expedicao role
+      // Require admin, comercial, expedicao or motorista role
+      // (motorista e expedição conferem os produtos das notas no Importar Omie)
       const sbRoles = getSupabase();
       const { data: roles } = await sbRoles
         .from('user_roles')
         .select('role')
         .eq('user_id', userId);
       userRoles = roles ?? [];
-      const allowed = userRoles.some((r: any) => ['admin', 'comercial', 'expedicao'].includes(r.role));
+      const allowed = userRoles.some((r: any) => ['admin', 'comercial', 'expedicao', 'motorista'].includes(r.role));
       if (!allowed && !isNfVolumes) {
         return new Response(JSON.stringify({ error: 'Forbidden' }), {
           status: 403,
@@ -1118,6 +1119,17 @@ serve(async (req) => {
       }
 
       companySlug = company.slug;
+    } else if (!isInternal && !userRoles.some((r: any) => r.role === 'admin')) {
+      // Sem empresa informada vale a Stock 360: só para quem pertence a ela.
+      const { data: stock } = await sb.from('companies').select('id').eq('slug', 'stock360').maybeSingle();
+      const { data: membership } = stock
+        ? await sb.from('user_companies').select('id').eq('user_id', userId!).eq('company_id', stock.id).maybeSingle()
+        : { data: null };
+      if (!membership) {
+        return new Response(JSON.stringify({ error: 'Sem acesso a esta empresa' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     // Per-company Omie credentials

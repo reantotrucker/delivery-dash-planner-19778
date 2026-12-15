@@ -1,6 +1,7 @@
 import { Home, Settings, BarChart3, Shield, LogOut, ChevronLeft, ChevronRight, Truck, AlertTriangle, FileDown, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompany } from "@/hooks/useCompany";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,8 @@ type NavItem = {
   adminOnly: boolean;
   expeditionOnly?: boolean;
   hideWhenExpedition?: boolean;
+  /** Só perfis que conferem notas no Importar Omie (admin, motorista, expedição). */
+  omieCheckers?: boolean;
   stockOnly?: boolean;
 };
 
@@ -30,7 +33,7 @@ const navItems: NavItem[] = [
   { title: "Etiqueta manual", url: "/labels", icon: Tag, adminOnly: false },
   
   { title: "Comparativo", url: "/comparison", icon: GitCompare, adminOnly: true },
-  { title: "Importar Omie", url: "/omie-import", icon: FileDown, adminOnly: true, hideWhenExpedition: true },
+  { title: "Importar Omie", url: "/omie-import", icon: FileDown, adminOnly: false, omieCheckers: true, hideWhenExpedition: true },
   { title: "Relatórios", url: "/reports", icon: BarChart3, adminOnly: false },
   { title: "Configurações", url: "/settings", icon: Settings, adminOnly: true },
   { title: "Usuários", url: "/admin/users", icon: Shield, adminOnly: true },
@@ -48,6 +51,7 @@ export function AppSidebar() {
     .filter(
       (item) =>
         (!item.adminOnly || isAdmin) &&
+        (!item.omieCheckers || canCheckOmieInvoice(role)) &&
         (!item.expeditionOnly || hasExpedition) &&
         !(item.hideWhenExpedition && hasExpedition) &&
         (!item.stockOnly || company?.slug === "stock360")
