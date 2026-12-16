@@ -601,6 +601,54 @@ export type Database = {
         }
         Relationships: []
       }
+      omie_invoice_checks: {
+        Row: {
+          checked_at: string
+          checked_by: string | null
+          checked_by_name: string | null
+          company_id: string
+          doc_type: string
+          id: string
+          item_index: number
+          nf_number: string
+          product_code: string | null
+          product_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string
+          checked_by?: string | null
+          checked_by_name?: string | null
+          company_id: string
+          doc_type: string
+          id?: string
+          item_index: number
+          nf_number: string
+          product_code?: string | null
+          product_name: string
+        }
+        Update: {
+          checked_at?: string
+          checked_by?: string | null
+          checked_by_name?: string | null
+          company_id?: string
+          doc_type?: string
+          id?: string
+          item_index?: number
+          nf_number?: string
+          product_code?: string | null
+          product_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "omie_invoice_checks_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payment_methods: {
         Row: {
           company_id: string
