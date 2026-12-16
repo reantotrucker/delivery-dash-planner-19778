@@ -1266,14 +1266,15 @@ export default function OmieImport() {
       />
 
       <Dialog open={!!dialogInvoice} onOpenChange={(open) => !open && setDialogInvoice(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
-            <div className="flex items-center justify-between pr-6">
-              <DialogTitle>Criar Rota - NF #{dialogInvoice?.number}</DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <DialogTitle className="text-left">Criar Rota - NF #{dialogInvoice?.number}</DialogTitle>
               {dialogInvoice?.products && dialogInvoice.products.length > 0 && (
                 <Button
                   variant="outline"
                   size="sm"
+                  className="shrink-0"
                   onClick={() => setProductsInvoice(dialogInvoice)}
                 >
                   <ShoppingCart className="w-4 h-4 mr-1" />
@@ -1410,7 +1411,7 @@ export default function OmieImport() {
               </div>
             </div>
           )}
-          <DialogFooter className="flex-row justify-between sm:justify-between">
+          <DialogFooter className="flex-row flex-wrap justify-between gap-2 sm:justify-between">
             <Button
               variant={dialogUrgent ? "destructive" : "outline"}
               onClick={() => setDialogUrgent(!dialogUrgent)}
@@ -1443,7 +1444,7 @@ export default function OmieImport() {
 
       {/* Dialog de Produtos */}
       <Dialog open={!!productsInvoice} onOpenChange={(open) => !open && setProductsInvoice(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>Produtos - NF #{productsInvoice?.number}</DialogTitle>
           </DialogHeader>
@@ -1540,14 +1541,15 @@ export default function OmieImport() {
 
       {/* Dialog para criar rota a partir de foto/PDF */}
       <Dialog open={extractDialogOpen} onOpenChange={setExtractDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
-            <div className="flex items-center justify-between pr-6">
-              <DialogTitle>Criar Rota - Dados Extraídos</DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <DialogTitle className="text-left">Criar Rota - Dados Extraídos</DialogTitle>
               {extractedProducts.length > 0 && (
                 <Button
                   variant="outline"
                   size="sm"
+                  className="shrink-0"
                   onClick={() => setProductsInvoice({
                     id: 'extract',
                     number: 'Extraída',
@@ -1679,7 +1681,7 @@ export default function OmieImport() {
               </div>
             </div>
           </div>
-          <DialogFooter className="flex-row justify-between sm:justify-between">
+          <DialogFooter className="flex-row flex-wrap justify-between gap-2 sm:justify-between">
             <Button
               variant={extractFormData.urgent ? "destructive" : "outline"}
               onClick={() => setExtractFormData(prev => ({ ...prev, urgent: !prev.urgent }))}
