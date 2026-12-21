@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Trash2, Save, Send, AlertTriangle, Undo2, Package, Printer, RotateCcw } from "lucide-react";
+import { Loader2, Trash2, Save, Send, AlertTriangle, Undo2, Package, Printer, RotateCcw, Copy, Check } from "lucide-react";
 import { printInteriorLabel } from "@/lib/printInteriorLabel";
 import { SwipeConferenceRow } from "./SwipeConferenceRow";
 import { InteriorOrderNotes } from "./InteriorOrderNotes";
@@ -761,12 +761,54 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
 }
 
 function Info({ l, v, className = "" }: { l: string; v: string; className?: string }) {
+  const [copiado, setCopiado] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const copiavel = Boolean(v && v.trim() && v.trim() !== "—");
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const copiar = async () => {
+    if (!copiavel) return;
+    try {
+      await navigator.clipboard.writeText(v);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = v;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopiado(true);
+    toast.success(`${l} copiado`);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopiado(false), 1500);
+  };
+
   return (
-    <div className={`rounded-lg border border-border p-2 min-w-0 ${className}`}>
-      <p className="text-[10px] uppercase text-muted-foreground">{l}</p>
-      <p className="font-medium truncate" title={v}>
-        {v}
-      </p>
+    <div className={`rounded-lg border border-border p-2 min-w-0 flex items-center justify-between gap-1.5 ${className}`}>
+      <div className="min-w-0 flex-1">
+        <p className="text-[10px] uppercase text-muted-foreground truncate">{l}</p>
+        <p className="font-medium truncate" title={v}>
+          {v}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={copiar}
+        disabled={!copiavel}
+        aria-label={`Copiar ${l}`}
+        title={copiavel ? `Copiar ${l}` : "Sem valor para copiar"}
+        className="shrink-0 h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:pointer-events-none"
+      >
+        {copiado ? <Check className="w-3.5 h-3.5 text-primary" /> : <Copy className="w-3.5 h-3.5" />}
+      </button>
     </div>
   );
 }
