@@ -1,4 +1,4 @@
-import { Home, Settings, BarChart3, Shield, LogOut, ChevronLeft, ChevronRight, Truck, AlertTriangle, FileDown, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag } from "lucide-react";
+import { Home, Settings, BarChart3, Shield, LogOut, ChevronLeft, ChevronRight, Truck, AlertTriangle, FileDown, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag, Wrench } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
@@ -30,6 +30,7 @@ const navItems: NavItem[] = [
   { title: "Resumo do dia", url: "/daily-summary", icon: ClipboardList, adminOnly: false },
   { title: "Entrega para interior", url: "/interior", icon: Ship, adminOnly: false, stockOnly: true },
   { title: "Rota ao vivo", url: "/live-route", icon: Radio, adminOnly: false, stockOnly: true },
+  { title: "Chamados Técnicos", url: "/technical-calls", icon: Wrench, adminOnly: true, stockOnly: true },
   { title: "Etiqueta manual", url: "/labels", icon: Tag, adminOnly: false },
   
   { title: "Comparativo", url: "/comparison", icon: GitCompare, adminOnly: true },

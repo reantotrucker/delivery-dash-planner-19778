@@ -1085,6 +1085,58 @@ export type Database = {
           },
         ]
       }
+      technical_call_routes: {
+        Row: {
+          client: string | null
+          company_id: string
+          id: string
+          os_id: string
+          os_numero: string | null
+          route_id: string | null
+          sent_at: string
+          sent_by: string | null
+          sent_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client?: string | null
+          company_id: string
+          id?: string
+          os_id: string
+          os_numero?: string | null
+          route_id?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          sent_by_name?: string | null
+        }
+        Update: {
+          client?: string | null
+          company_id?: string
+          id?: string
+          os_id?: string
+          os_numero?: string | null
+          route_id?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          sent_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "technical_call_routes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "technical_call_routes_route_id_fkey"
+            columns: ["route_id"]
+            isOneToOne: false
+            referencedRelation: "routes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_companies: {
         Row: {
           company_id: string
@@ -1216,6 +1268,25 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      send_technical_call_to_route: {
+        Args: {
+          _address: string
+          _cep: string
+          _city: string
+          _client: string
+          _company_id: string
+          _date: string
+          _driver_id: string
+          _neighborhood: string
+          _observation: string
+          _os_id: string
+          _os_numero: string
+          _payment_method_id: string
+          _period: Database["public"]["Enums"]["period_type"]
+          _vehicle_id: string
+        }
+        Returns: string
       }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
