@@ -141,6 +141,13 @@
       "when": 1797950155288,
       "tag": "0019_technical_call_routes",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797950473891,
+      "tag": "0020_technical_call_service_grant",
+      "breakpoints": true
     }
   ]
 }

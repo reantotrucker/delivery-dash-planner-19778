@@ -1,4 +1,4 @@
-import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag, FileDown, Wrench } from "lucide-react";
+import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag, FileDown } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,7 +13,6 @@ const navItems = [
   { title: "Resumo", url: "/daily-summary", icon: ClipboardList, adminOnly: false },
   { title: "Interior", url: "/interior", icon: Ship, adminOnly: false, stockOnly: true },
   { title: "Ao vivo", url: "/live-route", icon: Radio, adminOnly: false, stockOnly: true },
-  { title: "Chamados", url: "/technical-calls", icon: Wrench, adminOnly: true, stockOnly: true },
   { title: "Etiqueta", url: "/labels", icon: Tag, adminOnly: false },
   { title: "Omie", url: "/omie-import", icon: FileDown, adminOnly: false, omieCheckers: true, hideWhenExpedition: true },
   

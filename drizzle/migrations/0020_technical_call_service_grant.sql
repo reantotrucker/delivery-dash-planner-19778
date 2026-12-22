@@ -1,0 +1,1 @@
+GRANT EXECUTE ON FUNCTION public.send_technical_call_to_route(uuid, text, text, text, text, text, text, text, text, date, public.period_type, uuid, uuid, uuid) TO service_role;

@@ -3,7 +3,6 @@ import {
   CHAMADO_DEFAULTS,
   chamadoRouteFields,
   chamadoRouteWhen,
-  chamadosPendentes,
 } from "../../supabase/functions/_shared/chamadoRoute.ts";
 
 const chamado = {
@@ -38,10 +37,6 @@ describe("chamado técnico → rota", () => {
   });
   test("defaults are driver ROBERT, vehicle TSE2J47 and payment COLETA", () => {
     expect(CHAMADO_DEFAULTS).toEqual({ driverName: "ROBERT", vehiclePlate: "TSE2J47", paymentMethodName: "COLETA" });
-  });
-  test("a chamado already sent does not show up again", () => {
-    const list = [{ id: "a" }, { id: "b" }, { id: 3 }];
-    expect(chamadosPendentes(list, ["b", "3"])).toEqual([{ id: "a" }]);
   });
   test("route date and period follow Manaus time", () => {
     expect(chamadoRouteWhen(new Date("2026-12-22T14:34:00Z"))).toEqual({ date: "2026-12-22", period: "MANHA" });

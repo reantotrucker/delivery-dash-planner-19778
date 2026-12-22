@@ -84,9 +84,3 @@ export function chamadoRouteWhen(now: Date = new Date()) {
     period: manaus.getUTCHours() >= 12 ? ("TARDE" as const) : ("MANHA" as const),
   };
 }
-
-/** Tira da lista os chamados que já viraram rota. */
-export function chamadosPendentes<T extends { id: string | number }>(chamados: T[], enviados: Iterable<string>): T[] {
-  const set = new Set(enviados);
-  return chamados.filter((c) => !set.has(String(c.id)));
-}
