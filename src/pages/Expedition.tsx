@@ -1151,8 +1151,8 @@ const statusStyle = (s: Status) =>
               >
                 <Checkbox
                   checked={i.checked}
-                  onCheckedChange={() => (!i.checked && eans.eanOf(i.code) ? openScanner() : toggleItem(i))}
-                  disabled={!canOperate || openOrder?.status !== "AGUARDANDO" || (!i.checked && eans.loading)}
+                  onCheckedChange={() => toggleItem(i)}
+                  disabled={!canOperate || openOrder?.status !== "AGUARDANDO"}
                 />
                 <div className="flex-1">
                   <p className={cn("text-sm font-medium", i.checked && "line-through text-muted-foreground")}>
@@ -1191,11 +1191,10 @@ const statusStyle = (s: Status) =>
                   {openOrder?.status === "BALCAO" && !openOrder?.delivered_at && (
                     <button
                       type="button"
-                      disabled={!canOperate || (!i.checked2 && eans.loading)}
+                      disabled={!canOperate}
                       onClick={(e) => {
                         e.preventDefault();
-                        if (!i.checked2 && eans.eanOf(i.code)) openScanner();
-                        else toggleItem2(i);
+                        toggleItem2(i);
                       }}
                       className={cn(
                         "mt-1.5 w-full flex items-center gap-2 p-1.5 rounded-md border text-xs font-medium transition-colors",

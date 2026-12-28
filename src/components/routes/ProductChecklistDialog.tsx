@@ -335,9 +335,8 @@ export const ProductChecklistDialog = ({
                         total={Number(product.quantity)}
                         by={product.checked_by_name || getCheckedByName(product.checked_by)}
                         at={product.checked_at}
-                        scan={!!ean}
-                        disabled={!canCheck || eans.loading || toggleCheck1.isPending}
-                        onMark={() => (ean ? openScanner(1) : toggleCheck1.mutate({ productId: product.id, checked: true }))}
+                        disabled={!canCheck || toggleCheck1.isPending}
+                        onMark={() => toggleCheck1.mutate({ productId: product.id, checked: true })}
                         onClear={() => toggleCheck1.mutate({ productId: product.id, checked: false })}
                       />
                       <StepButton
@@ -348,9 +347,8 @@ export const ProductChecklistDialog = ({
                         total={Number(product.quantity)}
                         by={product.checked2_by_name || getCheckedByName(product.checked2_by)}
                         at={product.checked2_at}
-                        scan={!!ean}
-                        disabled={!canCheck || eans.loading || toggleCheck2.isPending}
-                        onMark={() => (ean ? openScanner(2) : toggleCheck2.mutate({ productId: product.id, checked2: true }))}
+                        disabled={!canCheck || toggleCheck2.isPending}
+                        onMark={() => toggleCheck2.mutate({ productId: product.id, checked2: true })}
                         onClear={() => toggleCheck2.mutate({ productId: product.id, checked2: false })}
                       />
                     </div>
@@ -392,18 +390,16 @@ interface StepButtonProps {
   total: number;
   by: string | null;
   at: string | null;
-  /** Produto com EAN: marcar abre o leitor */
-  scan: boolean;
   disabled: boolean;
   onMark: () => void;
   onClear: () => void;
 }
 
 /** Uma etapa da conferência de um produto: quantidade conferida, quem conferiu e a hora. */
-function StepButton({ label, tone, checked, done, total, by, at, scan, disabled, onMark, onClear }: StepButtonProps) {
+function StepButton({ label, tone, checked, done, total, by, at, disabled, onMark, onClear }: StepButtonProps) {
   const t = TONES[tone];
   const partial = !checked && done > 0;
-  const Icon = checked ? CheckCircle2 : scan ? ScanBarcode : XCircle;
+  const Icon = checked ? CheckCircle2 : XCircle;
   return (
     <div className="flex-1 min-w-0">
       <button

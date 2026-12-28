@@ -5,7 +5,7 @@ import type { useProductEans } from "@/hooks/useProductEans";
 
 type Eans = ReturnType<typeof useProductEans>;
 
-/** Mostra se o produto é conferido por leitura (com o EAN) ou por toque. */
+/** Mostra o código EAN do produto quando cadastrado na Omie. */
 export function EanTag({ ean, loading }: { ean: string | null; loading: boolean }) {
   if (loading) return <span className="text-[10px] text-muted-foreground">Consultando EAN…</span>;
   return ean ? (
@@ -13,7 +13,7 @@ export function EanTag({ ean, loading }: { ean: string | null; loading: boolean 
       <ScanBarcode className="h-3 w-3" /> {ean}
     </span>
   ) : (
-    <span className="inline-block whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">Sem EAN · por toque</span>
+    <span className="inline-block whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">Sem EAN</span>
   );
 }
 
@@ -37,7 +37,7 @@ export function EanRefresh({ eans }: { eans: Eans }) {
       {eans.failed && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" />
-          Não consegui consultar todos os códigos na Omie. Enquanto isso, a conferência por toque está liberada.
+          Não consegui consultar todos os códigos na Omie. Você pode continuar conferindo manualmente.
         </p>
       )}
     </div>

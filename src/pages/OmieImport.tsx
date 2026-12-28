@@ -1522,7 +1522,7 @@ export default function OmieImport() {
                   <p className="text-xs text-muted-foreground" data-testid="nota-conferencia-resumo">
                     {routeCreated
                       ? 'A rota desta nota já foi criada. A conferência continua na tela de Rotas.'
-                      : `1ª conferência: ${done} de ${products.length}. Leia o código de barras; produto sem EAN é marcado por toque.`}
+                      : `1ª conferência: ${done} de ${products.length}. Dê preferência ao código de barras, ou toque no produto para marcar.`}
                   </p>
                 )}
                 <div>
@@ -1582,11 +1582,9 @@ export default function OmieImport() {
                             aria-checked={complete}
                             aria-label={`1ª conferência: ${product.name}`}
                             data-testid="nota-produto"
-                            disabled={toggleCheckMutation.isPending || (!complete && eans.loading)}
+                            disabled={toggleCheckMutation.isPending}
                             className={cn(cls, "transition-colors hover:border-green-500/60 disabled:opacity-70")}
-                            onClick={() => (!complete && ean
-                              ? openScanner()
-                              : toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: !complete }))}
+                            onClick={() => toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: !complete })}
                           >
                             {body}
                           </button>
