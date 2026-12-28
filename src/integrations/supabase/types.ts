@@ -467,6 +467,51 @@ export type Database = {
         }
         Relationships: []
       }
+      interior_item_checks: {
+        Row: {
+          checked_at: string
+          checked_by: string
+          checked_by_name: string
+          company_id: string
+          cycle: string
+          id: string
+          pedido_id: string
+          produto_id: string
+          quantity_checked: number
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string
+          checked_by?: string
+          checked_by_name?: string
+          company_id: string
+          cycle?: string
+          id?: string
+          pedido_id: string
+          produto_id: string
+          quantity_checked: number
+        }
+        Update: {
+          checked_at?: string
+          checked_by?: string
+          checked_by_name?: string
+          company_id?: string
+          cycle?: string
+          id?: string
+          pedido_id?: string
+          produto_id?: string
+          quantity_checked?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interior_item_checks_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interior_order_notes: {
         Row: {
           author_id: string
@@ -1272,6 +1317,7 @@ export type Database = {
         Args: { _email: string; _user_id: string }
         Returns: undefined
       }
+      can_check_interior: { Args: { _company_id: string }; Returns: boolean }
       clean_omie_cache: { Args: Record<PropertyKey, never>; Returns: undefined }
       confer_expedition_item: {
         Args: { _item_id: string; _qty: number; _step: number }
@@ -1301,6 +1347,17 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      confer_interior_item: {
+        Args: {
+          _company_id: string
+          _cycle: string
+          _pedido_id: string
+          _produto_id: string
+          _qty: number
+          _total: number
+        }
+        Returns: undefined
       }
       confer_invoice_product: {
         Args: {

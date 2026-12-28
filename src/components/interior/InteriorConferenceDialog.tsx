@@ -15,13 +15,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Trash2, Save, Send, AlertTriangle, Undo2, Package, Printer, RotateCcw, Copy, Check } from "lucide-react";
+import { Loader2, Trash2, Save, Send, AlertTriangle, Undo2, Package, Printer, RotateCcw, Copy, Check, ScanBarcode } from "lucide-react";
 import { printInteriorLabel } from "@/lib/printInteriorLabel";
 import { SwipeConferenceRow } from "./SwipeConferenceRow";
 import { InteriorOrderNotes } from "./InteriorOrderNotes";
 import { useCompany } from "@/hooks/useCompany";
 import { useInteriorDraft } from "@/hooks/useInteriorDraft";
 import { interiorDraftVersion, restoreInteriorDraft } from "@/lib/interiorDraft";
+import { useInteriorChecks } from "@/hooks/useInteriorChecks";
+import { useProductEans } from "@/hooks/useProductEans";
+import { checkProgress } from "@/lib/interiorChecks";
+import { fmtQty, type ScanItem } from "@/lib/barcode";
+import { unlockScanSound } from "@/lib/scanSound";
+import { BarcodeScanDialog } from "@/components/conference/BarcodeScanDialog";
+import { EanRefresh, EanTag } from "@/components/conference/EanInfo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -130,6 +137,57 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
     setVolumes(value);
     saveProgress(qty, removed, value);
   };
+
+  const checks = useInteriorChecks(companyId, pedido?.id, pedido?.reaberto_em);
+  const eans = useProductEans((pedido?.itens || []).map((i) => i.codigo_sku), editavel);
+  const [scanning, setScanning] = useState(false);
+  const qtyOf = (id: string) => Number(String(qty[id] ?? "").replace(",", ".")) || 0;
+  const podeConferir = editavel && draft.ready && checks.ready && !saving && !sending;
+  const scanItems: ScanItem[] = (pedido?.itens || [])
+    .filter((i) => !removed.has(i.produto_id) && qtyOf(i.produto_id) > 0)
+    .map((i) => ({
+      key: i.produto_id,
+      name: decodeHtml(i.descricao || i.nome || ""),
+      code: i.codigo_sku,
+      ean: eans.eanOf(i.codigo_sku),
+      total: qtyOf(i.produto_id),
+      done: checkProgress(checks.checks.get(i.produto_id), qtyOf(i.produto_id)).done,
+    }));
+  const conferidos = scanItems.filter((i) => i.done >= i.total).length;
+  // Arrastar (ou tocar no check) confere o produto inteiro; para a esquerda, zera a contagem
+  const marcar = async (id: string, value: boolean) => {
+    saveProgress();
+    const total = qtyOf(id);
+    if (value && total <= 0) {
+      toast.error("Informe a quantidade antes de conferir");
+      return;
+    }
+    try {
+      if (value) await checks.confer(id, total, total);
+      else await checks.clear(id);
+    } catch {
+      toast.error("Não consegui salvar a conferência. Tente de novo.");
+    }
+  };
+
+  // Checks feitos antes de existirem no servidor ficavam só neste aparelho: sobem uma vez
+  const imported = useRef("");
+  useEffect(() => {
+    if (!pedido || !user || !podeConferir || initialized.current !== draftKey || imported.current === draftKey) return;
+    if (!(pedido.itens || []).every((i) => i.produto_id in qty)) return;
+    imported.current = draftKey;
+    void (async () => {
+      for (const i of pedido.itens || []) {
+        const key = `interior-check:${user.id}:${pedido.id}:${i.produto_id}:${i.quantidade}:${pedido.reaberto_em || ""}`;
+        try {
+          if (localStorage.getItem(key) !== "1") continue;
+          const total = qtyOf(i.produto_id);
+          if (total > 0 && !removed.has(i.produto_id)) await checks.confer(i.produto_id, total, total);
+          localStorage.removeItem(key);
+        } catch { /* Continua no aparelho e tenta de novo na próxima abertura. */ }
+      }
+    })();
+  });
 
   const alteracoes = useMemo(() => {
     if (!pedido) return [];
@@ -388,6 +446,29 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
 
               <InteriorOrderNotes pedidoId={pedido.id} />
 
+              {itens.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{conferidos} de {scanItems.length} produtos conferidos</p>
+                    {editavel && <EanRefresh eans={eans} />}
+                  </div>
+                  {editavel && scanItems.some((i) => i.ean) && (
+                    <Button
+                      type="button"
+                      className="h-11 w-full sm:w-auto"
+                      disabled={!podeConferir}
+                      onClick={() => {
+                        unlockScanSound();
+                        setScanning(true);
+                      }}
+                    >
+                      <ScanBarcode className="w-4 h-4 mr-1.5" /> Ler código de barras
+                    </Button>
+                  )}
+                  {checks.failed && <p className="text-xs text-destructive">Não consegui carregar os produtos já conferidos.</p>}
+                </div>
+              )}
+
               <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-sm table-fixed sm:table-auto">
                   <thead className="bg-muted/50 text-[10px] sm:text-xs uppercase text-muted-foreground">
@@ -404,13 +485,15 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
                     {itens.map((i, idx) => {
                       const isRemoved = removed.has(i.produto_id);
                       const n = Number(String(qty[i.produto_id] ?? "").replace(",", ".")) || 0;
+                      const check = checks.checks.get(i.produto_id);
+                      const progress = checkProgress(isRemoved ? undefined : check, n);
                       const changed = !isRemoved && n !== Number(i.quantidade);
                       return (
                         <SwipeConferenceRow
-                          key={`${pedido.id}:${i.produto_id}:${i.quantidade}:${pedido.reaberto_em || ""}`}
-                          storageKey={`interior-check:${user?.id}:${pedido.id}:${i.produto_id}:${i.quantidade}:${pedido.reaberto_em || ""}`}
-                          disabled={!editavel || !draft.ready || isRemoved || saving || sending}
-                          onCheckedChange={() => saveProgress()}
+                          key={`${pedido.id}:${i.produto_id}`}
+                          checked={progress.complete}
+                          disabled={!podeConferir || isRemoved}
+                          onCheckedChange={(value) => void marcar(i.produto_id, value)}
                           className={`border-t border-border ${idx % 2 ? "bg-muted/30" : ""} ${isRemoved ? "!bg-destructive/15 border-l-4 border-l-destructive" : ""}`}
                         >
                           <td className="p-2 align-middle min-w-0">
@@ -432,6 +515,22 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
                                     <b className="tabular-nums">{brl(isRemoved ? 0 : n * (Number(i.preco_unitario) || 0))}</b>
                                   </span>
                                 </p>
+                                {!isRemoved && (
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                    <span>Conferido <b className="tabular-nums">{fmtQty(progress.done)} de {fmtQty(n)}</b></span>
+                                    {editavel && <EanTag ean={eans.eanOf(i.codigo_sku)} loading={eans.loading} />}
+                                    {check && (
+                                      <span className="text-muted-foreground break-words">
+                                        por {check.checked_by_name} · {fmtDateTime(check.checked_at)}
+                                      </span>
+                                    )}
+                                    {check && !progress.complete && podeConferir && (
+                                      <button type="button" className="py-1 underline text-muted-foreground" onClick={() => void marcar(i.produto_id, false)}>
+                                        Zerar contagem
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                                 {changed && <p className="text-[11px] text-primary">Original: {i.quantidade}</p>}
                                 {isRemoved && <p className="text-[11px] font-semibold text-destructive">Excluído</p>}
                               </div>
@@ -632,6 +731,17 @@ export function InteriorConferenceDialog({ pedidoId, onClose, outrosConferindo =
             </div>
           </div>
         )}
+
+        <BarcodeScanDialog
+          open={scanning}
+          onOpenChange={setScanning}
+          stage="Conferência do pedido"
+          items={scanItems}
+          onConfirm={async (item, q) => {
+            saveProgress();
+            await checks.confer(item.key, q, item.total);
+          }}
+        />
 
         <AlertDialog
           open={confirmPedidoDel}

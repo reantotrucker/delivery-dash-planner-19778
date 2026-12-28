@@ -4,29 +4,21 @@ import { Button } from "@/components/ui/button";
 import { conferenceSwipeValue } from "@/lib/interiorSwipe";
 
 interface Props {
-  storageKey: string;
+  checked: boolean;
   disabled: boolean;
   className: string;
   children: ReactNode;
-  onCheckedChange?: () => void;
+  onCheckedChange: (checked: boolean) => void;
 }
 
-export function SwipeConferenceRow({ storageKey, disabled, className, children, onCheckedChange }: Props) {
-  const [checked, setChecked] = useState(() => {
-    try { return localStorage.getItem(storageKey) === "1"; } catch { return false; }
-  });
+export function SwipeConferenceRow({ checked, disabled, className, children, onCheckedChange }: Props) {
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const [offset, setOffset] = useState(0);
   const dragged = useRef(false);
 
   const mark = (value: boolean) => {
     if (disabled) return;
-    setChecked(value);
-    try {
-      if (value) localStorage.setItem(storageKey, "1");
-      else localStorage.removeItem(storageKey);
-    } catch { /* Visual checking remains available without browser storage. */ }
-    onCheckedChange?.();
+    onCheckedChange(value);
   };
 
   const finish = (event: PointerEvent<HTMLTableRowElement>) => {
@@ -43,6 +35,7 @@ export function SwipeConferenceRow({ storageKey, disabled, className, children, 
 
   return (
     <tr
+      data-testid="interior-produto"
       data-checked={checked}
       className={`${className} touch-pan-y ${checked ? "bg-success/20 border-success/50" : ""}`}
       style={{ transform: `translateX(${offset}px)` }}

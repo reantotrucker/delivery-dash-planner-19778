@@ -1228,7 +1228,8 @@ serve(async (req) => {
         .eq('user_id', userId);
       userRoles = roles ?? [];
       const allowed = userRoles.some((r: any) => ['admin', 'comercial', 'expedicao', 'motorista'].includes(r.role));
-      if (!allowed && !isNfVolumes) {
+      // EAN: quem confere o interior pode ter só o perfil Usuário; o vínculo com a empresa é exigido abaixo
+      if (!allowed && !isNfVolumes && body?.action !== 'product_eans') {
         return new Response(JSON.stringify({ error: 'Forbidden' }), {
           status: 403,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
