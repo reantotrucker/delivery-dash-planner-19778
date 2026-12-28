@@ -68,7 +68,7 @@ function LabelPrinterDialog({title,view,done}:{title:string;view?:ReactNode;done
     <p className="text-sm text-muted-foreground">{!agent?'Computador ainda não vinculado. Peça ao administrador para configurar.':online?'Computador conectado.':'Computador sem conexão recente. As etiquetas aguardam na fila até ele conectar.'}</p>
     {view && <Button className="w-full gap-2" disabled={!agent||send.isPending||sent} onClick={()=>send.mutate()}>{send.isPending?<Loader2 className="h-4 w-4 animate-spin"/>:<Printer className="h-4 w-4"/>}{sent?'Etiquetas enviadas para a fila':'Enviar à ISD 15'}</Button>}
     {send.isError&&<p className="text-xs text-muted-foreground">Tentar novamente nesta janela não cria outra cópia. Confira a fila antes de fechar e repetir.</p>}
-    {status.data?.isAdmin&&<div className="space-y-3 rounded-md border p-3">
+    {status.data?.isAdmin&&<div className="hidden space-y-3 rounded-md border p-3 md:block">
       <h3 className="text-sm font-semibold">Configuração do computador</h3>
       <p className="text-xs text-muted-foreground">No Windows 11 onde a impressora funciona, use o pacote de instalação recebido nesta conversa. Não abra portas da rede.</p>
       <Label htmlFor="print-endpoint">Endereço para colar no instalador</Label>
@@ -79,7 +79,7 @@ function LabelPrinterDialog({title,view,done}:{title:string;view?:ReactNode;done
     </div>}
     {!!status.data?.jobs?.length&&<div className="space-y-2"><h3 className="text-sm font-semibold">Últimos envios</h3>{status.data.jobs.map((j:any)=><div key={j.id} className="rounded-md border p-2 text-xs"><p className="font-medium">{j.title}</p><p>{labels[j.status]||j.status}</p>{j.status==='printing'&&Date.now()-Date.parse(j.claimed_at)>120000&&<p className="text-muted-foreground">Sem confirmação recente. Confira a impressora; não há reenvio automático.</p>}{j.message&&<p className="text-muted-foreground">{j.message}</p>}{j.status==='queued'&&<Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={()=>cancel.mutate(j.id)}>Cancelar envio</Button>}</div>)}</div>}
   </>}
-  {view&&!sent&&<Button variant="outline" disabled={send.isPending} onClick={()=>done(true)}>Usar impressão do navegador</Button>}
+  {view&&!sent&&<Button variant="outline" className="hidden md:inline-flex" disabled={send.isPending} onClick={()=>done(true)}>Usar impressão do navegador</Button>}
   <p className="text-xs text-muted-foreground">“Enviada à impressora” confirma o envio pelo Windows, não a saída física da etiqueta.</p>
   <Button variant="ghost" disabled={send.isPending} onClick={()=>done(false)}>Fechar</Button>
   </DialogContent></Dialog>;
