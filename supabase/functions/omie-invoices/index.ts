@@ -151,6 +151,49 @@ async function fetchWithRetry(url: string, options: RequestInit, maxRetries = 3,
   throw lastError || new Error('Falha após múltiplas tentativas');
 }
 
+// Consulta em lote: uma chamada traz dezenas de cadastros. Falha devolve null e
+// quem chamou completa o que faltou consultando um a um.
+async function omieBulk(path: string, call: string, appKey: string, appSecret: string, param: Record<string, unknown>): Promise<any | null> {
+  try {
+    const res = await fetchWithRetry(`${OMIE_API_URL}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ call, app_key: appKey, app_secret: appSecret, param: [param] }),
+    }, 1, 30000);
+    const data = await res.json();
+    if (data?.faultstring) {
+      console.log(`${call} em lote:`, data.faultstring);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    console.log(`${call} em lote:`, (e as Error).message);
+    return null;
+  }
+}
+
+const BULK_SIZE = 50;
+
+const clientDetails = (data: any) => ({
+  name: data.razao_social || data.nome_fantasia || '',
+  tradeName: data.nome_fantasia || '',
+  street: data.endereco || '',
+  number: data.endereco_numero || '',
+  complement: data.complemento || '',
+  neighborhood: data.bairro || '',
+  city: data.cidade || '',
+  state: data.estado || '',
+  cep: data.cep || '',
+});
+
+const orderDetails = (pvp: any) => {
+  const rawObs = pvp?.observacoes?.obs_venda || pvp?.obs_venda || pvp?.informacoes_adicionais?.obs_venda || '';
+  return {
+    obs: parsePreVendaObs(rawObs).obs || rawObs,
+    vendedorCode: pvp?.informacoes_adicionais?.codVend || pvp?.cabecalho?.codigo_vendedor || 0,
+  };
+};
+
 // --- Famílias de produtos (nome da família por código do produto) ---
 async function fetchFamilyNames(appKey: string, appSecret: string): Promise<Map<number, string>> {
   const cacheKey = `familias:${appKey.slice(0, 8)}`;
@@ -214,7 +257,24 @@ async function fetchProductFamilies(
   }
 
   const toCache: { key: string; value: any }[] = [];
-  for (const code of missing.slice(0, 40)) {
+  for (let i = 0; i < missing.length; i += BULK_SIZE) {
+    const data = await omieBulk('geral/produtos/', 'ListarProdutos', appKey, appSecret, {
+      pagina: 1,
+      registros_por_pagina: BULK_SIZE,
+      apenas_importado_api: 'N',
+      filtrar_apenas_omiepdv: 'N',
+      produtosPorCodigo: missing.slice(i, i + BULK_SIZE).map(codigo => ({ codigo })),
+    });
+    const found: { key: string; value: any }[] = [];
+    for (const p of data?.produto_servico_cadastro || []) {
+      const famName = familyNames.get(Number(p.codigo_familia || 0)) || '';
+      result.set(String(p.codigo), famName);
+      found.push({ key: `${prefix}${p.codigo}`, value: famName });
+    }
+    await setMultiCache(found, 24 * 7);
+  }
+
+  for (const code of missing.filter(c => !result.has(c)).slice(0, 40)) {
     try {
       const res = await fetchWithRetry(`${OMIE_API_URL}/geral/produtos/`, {
         method: 'POST',
@@ -252,7 +312,7 @@ async function fetchClientsWithCache(
   const cacheKeys = clientIds.map(id => `client2_${id}`);
   const cachedData = await getMultiCached(cacheKeys);
   
-  const uncachedIds: number[] = [];
+  let uncachedIds: number[] = [];
   clientIds.forEach(id => {
     const cached = cachedData.get(`client2_${id}`);
     if (cached) {
@@ -264,9 +324,30 @@ async function fetchClientsWithCache(
 
   console.log(`Clientes: ${clientIds.length - uncachedIds.length} do cache, ${uncachedIds.length} da API`);
 
+  if (uncachedIds.length > 1) {
+    for (let i = 0; i < uncachedIds.length; i += BULK_SIZE) {
+      const data = await omieBulk('geral/clientes/', 'ListarClientes', appKey, appSecret, {
+        pagina: 1,
+        registros_por_pagina: BULK_SIZE,
+        apenas_importado_api: 'N',
+        clientesPorCodigo: uncachedIds.slice(i, i + BULK_SIZE).map(id => ({ codigo_cliente_omie: id })),
+      });
+      const found: { key: string; value: any }[] = [];
+      for (const c of data?.clientes_cadastro || []) {
+        const id = Number(c.codigo_cliente_omie);
+        const details = clientDetails(c);
+        result.set(id, details);
+        found.push({ key: `client2_${id}`, value: details });
+      }
+      await setMultiCache(found, 168);
+    }
+    uncachedIds = uncachedIds.filter(id => !result.has(id));
+    console.log(`Clientes: ${uncachedIds.length} restantes após a consulta em lote`);
+  }
+
   if (uncachedIds.length > 0) {
-    const cacheEntries: { key: string; value: any }[] = [];
     for (let i = 0; i < uncachedIds.length; i += 3) {
+      const cacheEntries: { key: string; value: any }[] = [];
       const batch = uncachedIds.slice(i, i + 3);
       if (i > 0) await new Promise(resolve => setTimeout(resolve, 5000));
       const batchResults = await Promise.all(batch.map(async (clientId) => {
@@ -284,17 +365,7 @@ async function fetchClientsWithCache(
           });
           const data = await res.json();
           if (data.faultstring) return { clientId, details: null };
-          const details = {
-            name: data.razao_social || data.nome_fantasia || '',
-            tradeName: data.nome_fantasia || '',
-            street: data.endereco || '',
-            number: data.endereco_numero || '',
-            complement: data.complemento || '',
-            neighborhood: data.bairro || '',
-            city: data.cidade || '',
-            state: data.estado || '',
-            cep: data.cep || '',
-          };
+          const details = clientDetails(data);
           return { clientId, details };
         } catch {
           return { clientId, details: null };
@@ -306,8 +377,9 @@ async function fetchClientsWithCache(
           cacheEntries.push({ key: `client2_${clientId}`, value: details });
         }
       });
+      // Salva a cada lote: se a busca for interrompida, a próxima continua daqui
+      await setMultiCache(cacheEntries, 168);
     }
-    await setMultiCache(cacheEntries, 168);
   }
 
   return result;
@@ -316,7 +388,8 @@ async function fetchClientsWithCache(
 async function fetchOrdersWithCache(
   orderIds: number[],
   appKey: string,
-  appSecret: string
+  appSecret: string,
+  billedRange?: { from: string; to: string } | null,
 ): Promise<{ orderObservations: Map<number, string>; orderVendedorCodes: Map<number, number> }> {
   const orderObservations = new Map<number, string>();
   const orderVendedorCodes = new Map<number, number>();
@@ -325,7 +398,7 @@ async function fetchOrdersWithCache(
   const cacheKeys = orderIds.map(id => `order_${id}`);
   const cachedData = await getMultiCached(cacheKeys);
   
-  const uncachedIds: number[] = [];
+  let uncachedIds: number[] = [];
   orderIds.forEach(id => {
     const cached = cachedData.get(`order_${id}`);
     if (cached) {
@@ -338,9 +411,40 @@ async function fetchOrdersWithCache(
 
   console.log(`Pedidos: ${orderIds.length - uncachedIds.length} do cache, ${uncachedIds.length} da API`);
 
+  // Período conhecido: lista os pedidos faturados nele (100 por chamada)
+  if (billedRange && uncachedIds.length > 3) {
+    const pending = new Set(uncachedIds);
+    let pagina = 1;
+    let totalPaginas = 1;
+    do {
+      const data = await omieBulk('produtos/pedido/', 'ListarPedidos', appKey, appSecret, {
+        pagina,
+        registros_por_pagina: 100,
+        apenas_importado_api: 'N',
+        data_faturamento_de: billedRange.from,
+        data_faturamento_ate: billedRange.to,
+      });
+      if (!data) break;
+      totalPaginas = data.total_de_paginas || 1;
+      const found: { key: string; value: any }[] = [];
+      for (const p of data.pedido_venda_produto || []) {
+        const id = Number(p?.cabecalho?.codigo_pedido);
+        if (!pending.delete(id)) continue;
+        const details = orderDetails(p);
+        if (details.obs) orderObservations.set(id, details.obs);
+        if (details.vendedorCode) orderVendedorCodes.set(id, details.vendedorCode);
+        found.push({ key: `order_${id}`, value: details });
+      }
+      await setMultiCache(found, 24);
+      pagina++;
+    } while (pagina <= totalPaginas && pagina <= 10 && pending.size > 0);
+    uncachedIds = [...pending];
+    console.log(`Pedidos: ${uncachedIds.length} restantes após a consulta em lote`);
+  }
+
   if (uncachedIds.length > 0) {
-    const cacheEntries: { key: string; value: any }[] = [];
     for (let i = 0; i < uncachedIds.length; i += 3) {
+      const cacheEntries: { key: string; value: any }[] = [];
       const batch = uncachedIds.slice(i, i + 3);
       if (i > 0) await new Promise(resolve => setTimeout(resolve, 5000));
       const batchResults = await Promise.all(batch.map(async (orderId) => {
@@ -358,12 +462,7 @@ async function fetchOrdersWithCache(
           });
           const orderData = await res.json();
           if (orderData.faultstring) return { orderId, obs: '', vendedorCode: 0 };
-          const pvp = orderData.pedido_venda_produto;
-          const rawObs = pvp?.observacoes?.obs_venda || pvp?.obs_venda || pvp?.informacoes_adicionais?.obs_venda || '';
-          const obs = parsePreVendaObs(rawObs).obs || rawObs;
-
-          const vendedorCode = pvp?.informacoes_adicionais?.codVend || pvp?.cabecalho?.codigo_vendedor || 0;
-          return { orderId, obs, vendedorCode };
+          return { orderId, ...orderDetails(orderData.pedido_venda_produto) };
         } catch {
           return { orderId, obs: '', vendedorCode: 0 };
         }
@@ -375,8 +474,8 @@ async function fetchOrdersWithCache(
           cacheEntries.push({ key: `order_${orderId}`, value: { obs, vendedorCode } });
         }
       });
+      await setMultiCache(cacheEntries, 24);
     }
-    await setMultiCache(cacheEntries, 24);
   }
 
   return { orderObservations, orderVendedorCodes };
@@ -655,8 +754,8 @@ async function buildNfeResult(
 
   console.log(`Buscando ${uniqueOrderIds.length} pedidos e ${uniqueClientIds.length} clientes (com cache)...`);
 
-  const { orderObservations, orderVendedorCodes } = await fetchOrdersWithCache(uniqueOrderIds, appKey, appSecret);
-  if (uniqueOrderIds.length > 0 && uniqueClientIds.length > 0) {
+  const { orderObservations, orderVendedorCodes } = await fetchOrdersWithCache(uniqueOrderIds, appKey, appSecret, range);
+  if (!range && uniqueOrderIds.length > 0 && uniqueClientIds.length > 0) {
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
   const clientAddresses = await fetchClientsWithCache(uniqueClientIds, appKey, appSecret);

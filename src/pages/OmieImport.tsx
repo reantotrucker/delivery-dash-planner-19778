@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { Switch } from "@/components/ui/switch";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -315,6 +315,11 @@ export default function OmieImport() {
   const nfeDateFrom = startDate ? format(startDate, "dd/MM/yyyy") : null;
   const nfeDateTo = (endDate ?? startDate) ? format((endDate ?? startDate)!, "dd/MM/yyyy") : null;
 
+  // Último resultado de cada tipo, com a página e o período a que pertence
+  const lastResults = useRef<Partial<Record<'nfe' | 'nfce', { key: string; data: OmieResponse }>>>({});
+  const listKey = (docType: 'nfe' | 'nfce') =>
+    `${getActiveCompanyId()}|${currentPage}|${docType === 'nfe' ? `${nfeDateFrom}-${nfeDateTo}` : ''}`;
+
   // Fetch NF-e and NFC-e in parallel and merge into a single list
   const queries = useQueries({
     queries: (['nfe', 'nfce'] as const).map((docType) => ({
@@ -332,16 +337,25 @@ export default function OmieImport() {
         });
         if (error) throw error;
         if (data.error) throw new Error(data.error);
+        lastResults.current[docType] = { key: listKey(docType), data: data as OmieResponse };
         return data as OmieResponse;
       },
       enabled: fetchCounter > 0,
+      // Enquanto atualiza, a lista já carregada do mesmo período continua na tela
+      placeholderData: () => {
+        const last = lastResults.current[docType];
+        return last?.key === listKey(docType) ? last.data : undefined;
+      },
       staleTime: 10 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
     })),
   });
   const nfeQuery = queries[0];
   const nfceQuery = queries[1];
-  const isLoading = nfeQuery.isLoading || nfceQuery.isLoading;
+  const isLoading = nfeQuery.isFetching || nfceQuery.isFetching;
+  // A busca automática espera a anterior terminar: recomeçar no meio descartava o resultado
+  const isFetchingRef = useRef(false);
+  isFetchingRef.current = isLoading;
   const error = (nfeQuery.error || nfceQuery.error) as Error | null;
   const data = useMemo(() => {
     if (!nfeQuery.data && !nfceQuery.data) return null;
@@ -564,7 +578,7 @@ export default function OmieImport() {
     localStorage.setItem("omie-import-auto", autoSearch ? "1" : "0");
     if (!autoSearch) return;
     handleSearch();
-    const id = setInterval(() => handleSearch(), 60000);
+    const id = setInterval(() => { if (!isFetchingRef.current) handleSearch(); }, 60000);
     return () => clearInterval(id);
   }, [autoSearch, handleSearch]);
 
