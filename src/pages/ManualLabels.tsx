@@ -225,7 +225,7 @@ export default function ManualLabels() {
         </p>
       </div>
 
-      {company?.slug === "stock360" && <Button variant="outline" className="mb-4 gap-2" onClick={() => configureLabelPrinter()}><Printer className="h-4 w-4" /> Configurar ISD 15 / Ver fila</Button>}
+      {company?.slug === "stock360" && <Button className="mb-4 gap-2" onClick={() => configureLabelPrinter()}><Printer className="h-4 w-4" /> Configurar ISD 15 / Ver fila</Button>}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-5">
