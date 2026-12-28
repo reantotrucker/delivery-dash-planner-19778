@@ -11,6 +11,7 @@ import { canDistributeRoutes, checkForProduct, countChecked, invoiceCheckedQty, 
 import { normalizeBairro, zonaManaus, ZONA_ORDER } from "@/lib/manausZones";
 import { DriverSuggestionBox } from "@/components/DriverSuggestionBox";
 import { RouteEditDialog } from "@/components/routes/RouteEditDialog";
+import { InvoiceLabelDialog, type InvoiceLabelTarget } from "@/components/routes/InvoiceLabelDialog";
 import type { Route } from "@/components/routes/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
-import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil, Check, ScanBarcode } from "lucide-react";
+import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil, Check, ScanBarcode, Printer } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BarcodeScanDialog } from "@/components/conference/BarcodeScanDialog";
@@ -114,6 +115,7 @@ export default function OmieImport() {
   const [dialogConsultantId, setDialogConsultantId] = useState<string>('');
   const [dialogPaymentMethodId, setDialogPaymentMethodId] = useState<string>('');
   const [productsInvoice, setProductsInvoice] = useState<OmieInvoice | null>(null);
+  const [labelTarget, setLabelTarget] = useState<InvoiceLabelTarget | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [dialogUrgent, setDialogUrgent] = useState(false);
   const [dialogDate, setDialogDate] = useState<Date>(new Date());
@@ -526,6 +528,30 @@ export default function OmieImport() {
 
   const formatBRL = (value?: number | null) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
+
+  const openInvoiceLabel = (invoice: OmieInvoice, fromCreateDialog = false) => {
+    const driver = fromCreateDialog && dialogDriverId && dialogDriverId !== 'none'
+      ? drivers?.find((d) => d.id === dialogDriverId)?.name ?? null
+      : null;
+    const plate = fromCreateDialog && dialogVehicleId && dialogVehicleId !== 'none'
+      ? vehicles?.find((v) => v.id === dialogVehicleId)?.plate ?? null
+      : null;
+    setLabelTarget({
+      clientName: invoice.clientName || `Cliente ${invoice.clientId}`,
+      address: invoice.address
+        ? `${invoice.address.street}, ${invoice.address.number}${invoice.address.complement ? ` - ${invoice.address.complement}` : ''}`
+        : null,
+      neighborhood: invoice.address?.neighborhood || null,
+      city: invoice.address?.city || null,
+      state: invoice.address?.state || null,
+      cep: invoice.address?.cep || null,
+      nfeNumber: invoice.number ? String(invoice.number) : null,
+      volumes: invoice.volumes && invoice.volumes > 0 ? invoice.volumes : null,
+      date: fromCreateDialog ? format(dialogDate, 'dd/MM/yyyy') : (invoice.emissionDate || null),
+      driver,
+      plate,
+    });
+  };
 
   const createRoutesMutation = useMutation({
     mutationFn: async ({ invoice, driverId, vehicleId, consultantId, paymentMethodId, urgent, period, routeDateParam }: { 
@@ -1318,17 +1344,20 @@ export default function OmieImport() {
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <DialogTitle className="text-left">Criar Rota - NF #{dialogInvoice?.number}</DialogTitle>
-              {dialogInvoice?.products && dialogInvoice.products.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => setProductsInvoice(dialogInvoice)}
-                >
-                  <ShoppingCart className="w-4 h-4 mr-1" />
-                  Produtos
-                </Button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {dialogInvoice && (
+                  <Button variant="outline" size="sm" onClick={() => openInvoiceLabel(dialogInvoice, true)}>
+                    <Printer className="w-4 h-4 mr-1" />
+                    Etiqueta
+                  </Button>
+                )}
+                {dialogInvoice?.products && dialogInvoice.products.length > 0 && (
+                  <Button variant="outline" size="sm" onClick={() => setProductsInvoice(dialogInvoice)}>
+                    <ShoppingCart className="w-4 h-4 mr-1" />
+                    Produtos
+                  </Button>
+                )}
+              </div>
             </div>
           </DialogHeader>
           {dialogInvoice && (
@@ -1494,7 +1523,15 @@ export default function OmieImport() {
       <Dialog open={!!productsInvoice} onOpenChange={(open) => !open && setProductsInvoice(null)}>
         <DialogContent className="w-[calc(100%-1rem)] sm:max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
-            <DialogTitle>Produtos - NF #{productsInvoice?.number}</DialogTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <DialogTitle className="text-left">Produtos - NF #{productsInvoice?.number}</DialogTitle>
+              {productsInvoice && productsInvoice.id !== 'extract' && (
+                <Button variant="outline" size="sm" className="shrink-0" onClick={() => openInvoiceLabel(productsInvoice)}>
+                  <Printer className="w-4 h-4 mr-1" />
+                  Etiqueta
+                </Button>
+              )}
+            </div>
           </DialogHeader>
           {productsInvoice && (() => {
             const products = productsInvoice.products ?? [];
@@ -1615,6 +1652,12 @@ export default function OmieImport() {
           <BarcodeScanDialog open={scanOpen && !!conferInvoice} onOpenChange={setScanOpen} stage="1ª conferência" items={scanItems} onConfirm={saveScan} />
         </DialogContent>
       </Dialog>
+
+      <InvoiceLabelDialog
+        target={labelTarget}
+        open={!!labelTarget}
+        onOpenChange={(open) => !open && setLabelTarget(null)}
+      />
 
       {/* Dialog para criar rota a partir de foto/PDF */}
       <Dialog open={extractDialogOpen} onOpenChange={setExtractDialogOpen}>
