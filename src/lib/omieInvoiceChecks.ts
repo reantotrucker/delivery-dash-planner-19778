@@ -20,7 +20,16 @@ export interface InvoiceCheck {
   checked_by: string | null;
   checked_by_name: string | null;
   checked_at: string;
+  /** Vazio = conferido por inteiro; número = conferência parcial por código de barras. */
+  quantity_checked?: number | null;
 }
+
+/** Quantidade do produto já conferida na nota. */
+export const invoiceCheckedQty = (check: InvoiceCheck | null | undefined, product: InvoiceProduct) =>
+  !check ? 0 : check.quantity_checked == null ? product.quantity : Math.min(Number(check.quantity_checked), product.quantity);
+
+/** Produto conferido por inteiro (uma leitura parcial ainda não conta). */
+export const isInvoiceCheckDone = (check: InvoiceCheck | null | undefined) => !!check && check.quantity_checked == null;
 
 export interface InvoiceProduct {
   name: string;
@@ -53,7 +62,7 @@ export function checkForProduct(
 }
 
 export function countChecked(checks: InvoiceCheck[] | null | undefined, products: InvoiceProduct[] | null | undefined) {
-  return (products ?? []).filter((p, i) => !!checkForProduct(checks, i, p)).length;
+  return (products ?? []).filter((p, i) => isInvoiceCheckDone(checkForProduct(checks, i, p))).length;
 }
 
 /** Produtos da rota criada a partir da nota, levando junto a 1ª conferência feita na nota. */
@@ -72,7 +81,8 @@ export function routeProductRows(
       unit: p.unit || "UN",
       unit_value: p.unitValue || null,
       total_value: p.totalValue || null,
-      checked: !!c,
+      checked: isInvoiceCheckDone(c),
+      checked_qty: invoiceCheckedQty(c, p),
       checked_at: c ? c.checked_at : null,
       checked_by: c ? c.checked_by : null,
       checked_by_name: c ? c.checked_by_name || null : null,

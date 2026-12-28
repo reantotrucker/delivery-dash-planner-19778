@@ -183,9 +183,11 @@ export type Database = {
           checked: boolean
           checked_at: string | null
           checked_by: string | null
+          checked_qty: number
           checked2: boolean
           checked2_at: string | null
           checked2_by: string | null
+          checked2_qty: number
           code: string | null
           created_at: string
           expedition_order_id: string
@@ -202,9 +204,11 @@ export type Database = {
           checked?: boolean
           checked_at?: string | null
           checked_by?: string | null
+          checked_qty?: number
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
+          checked2_qty?: number
           code?: string | null
           created_at?: string
           expedition_order_id: string
@@ -220,9 +224,11 @@ export type Database = {
           checked?: boolean
           checked_at?: string | null
           checked_by?: string | null
+          checked_qty?: number
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
+          checked2_qty?: number
           code?: string | null
           created_at?: string
           expedition_order_id?: string
@@ -613,6 +619,7 @@ export type Database = {
           nf_number: string
           product_code: string | null
           product_name: string
+          quantity_checked: number | null
         }
         ComputedFields: never
         Insert: {
@@ -626,6 +633,7 @@ export type Database = {
           nf_number: string
           product_code?: string | null
           product_name: string
+          quantity_checked?: number | null
         }
         Update: {
           checked_at?: string
@@ -638,6 +646,7 @@ export type Database = {
           nf_number?: string
           product_code?: string | null
           product_name?: string
+          quantity_checked?: number | null
         }
         Relationships: [
           {
@@ -797,10 +806,12 @@ export type Database = {
           checked_at: string | null
           checked_by: string | null
           checked_by_name: string | null
+          checked_qty: number
           checked2: boolean
           checked2_at: string | null
           checked2_by: string | null
           checked2_by_name: string | null
+          checked2_qty: number
           code: string | null
           created_at: string
           family: string | null
@@ -818,10 +829,12 @@ export type Database = {
           checked_at?: string | null
           checked_by?: string | null
           checked_by_name?: string | null
+          checked_qty?: number
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
           checked2_by_name?: string | null
+          checked2_qty?: number
           code?: string | null
           created_at?: string
           family?: string | null
@@ -838,10 +851,12 @@ export type Database = {
           checked_at?: string | null
           checked_by?: string | null
           checked_by_name?: string | null
+          checked_qty?: number
           checked2?: boolean
           checked2_at?: string | null
           checked2_by?: string | null
           checked2_by_name?: string | null
+          checked2_qty?: number
           code?: string | null
           created_at?: string
           family?: string | null
@@ -1258,6 +1273,79 @@ export type Database = {
         Returns: undefined
       }
       clean_omie_cache: { Args: Record<PropertyKey, never>; Returns: undefined }
+      confer_expedition_item: {
+        Args: { _item_id: string; _qty: number; _step: number }
+        Returns: {
+          checked: boolean
+          checked_at: string | null
+          checked_by: string | null
+          checked_qty: number
+          checked2: boolean
+          checked2_at: string | null
+          checked2_by: string | null
+          checked2_qty: number
+          code: string | null
+          created_at: string
+          expedition_order_id: string
+          family: string | null
+          id: string
+          name: string
+          quantity: number
+          total_value: number | null
+          unit: string | null
+          unit_value: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "expedition_order_items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      confer_invoice_product: {
+        Args: {
+          _company_id: string
+          _doc_type: string
+          _item_index: number
+          _nf_number: string
+          _product_code: string
+          _product_name: string
+          _qty: number
+          _total: number
+        }
+        Returns: undefined
+      }
+      confer_route_product: {
+        Args: { _product_id: string; _qty: number; _step: number }
+        Returns: {
+          checked: boolean
+          checked_at: string | null
+          checked_by: string | null
+          checked_by_name: string | null
+          checked_qty: number
+          checked2: boolean
+          checked2_at: string | null
+          checked2_by: string | null
+          checked2_by_name: string | null
+          checked2_qty: number
+          code: string | null
+          created_at: string
+          family: string | null
+          id: string
+          name: string
+          quantity: number
+          route_id: string
+          total_value: number | null
+          unit: string | null
+          unit_value: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "route_products"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       has_company_access: {
         Args: { _company_id: string; _user_id: string }
         Returns: boolean

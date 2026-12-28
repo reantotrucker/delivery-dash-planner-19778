@@ -55,3 +55,11 @@ test("número da nota ignora zeros à esquerda", () => {
   expect(normalizeNfNumber("00102746")).toBe("102746");
   expect(normalizeNfNumber(102746)).toBe("102746");
 });
+
+test("conferência parcial da nota não marca o produto, mas a quantidade segue para a rota", () => {
+  const parcial = [{ ...checks[0], quantity_checked: 1 }];
+  expect(countChecked(parcial, products)).toBe(0);
+  expect(countChecked(checks, products)).toBe(1);
+  expect(routeProductRows("r1", products, parcial)[0]).toMatchObject({ checked: false, checked_qty: 1, checked_by_name: "Ana" });
+  expect(routeProductRows("r1", products, checks)[0]).toMatchObject({ checked: true, checked_qty: 2 });
+});

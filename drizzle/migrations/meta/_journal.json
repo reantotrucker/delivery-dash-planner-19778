@@ -148,6 +148,13 @@
       "when": 1797950473891,
       "tag": "0020_technical_call_service_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798464503719,
+      "tag": "0021_checked_quantities_by_barcode",
+      "breakpoints": true
     }
   ]
 }

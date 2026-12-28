@@ -7,7 +7,7 @@ import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveCompanyId, getActiveCity } from "@/lib/company";
 import { useAuth } from "@/hooks/useAuth";
-import { canDistributeRoutes, checkForProduct, countChecked, normalizeNfNumber as nfKey, routeProductRows, type InvoiceCheck } from "@/lib/omieInvoiceChecks";
+import { canDistributeRoutes, checkForProduct, countChecked, invoiceCheckedQty, isInvoiceCheckDone, normalizeNfNumber as nfKey, routeProductRows, type InvoiceCheck } from "@/lib/omieInvoiceChecks";
 import { normalizeBairro, zonaManaus, ZONA_ORDER } from "@/lib/manausZones";
 import { DriverSuggestionBox } from "@/components/DriverSuggestionBox";
 import { RouteEditDialog } from "@/components/routes/RouteEditDialog";
@@ -23,12 +23,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
-import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil, Check } from "lucide-react";
+import { FileText, Download, Loader2, MapPin, User, Package, CalendarIcon, ChevronLeft, ChevronRight, CreditCard, ShoppingCart, AlertTriangle, Search, Upload, Camera, Sun, Moon, Pencil, Check, ScanBarcode } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { BarcodeScanDialog } from "@/components/conference/BarcodeScanDialog";
+import { EanRefresh, EanTag } from "@/components/conference/EanInfo";
+import { useProductEans } from "@/hooks/useProductEans";
+import { fmtQty, type ScanItem } from "@/lib/barcode";
+import { unlockScanSound } from "@/lib/scanSound";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 
@@ -110,6 +114,7 @@ export default function OmieImport() {
   const [dialogConsultantId, setDialogConsultantId] = useState<string>('');
   const [dialogPaymentMethodId, setDialogPaymentMethodId] = useState<string>('');
   const [productsInvoice, setProductsInvoice] = useState<OmieInvoice | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
   const [dialogUrgent, setDialogUrgent] = useState(false);
   const [dialogDate, setDialogDate] = useState<Date>(new Date());
   const [createdInvoices, setCreatedInvoices] = useState<Set<string | number>>(new Set());
@@ -382,7 +387,7 @@ export default function OmieImport() {
       while (true) {
         const { data: page, error } = await (supabase as any)
           .from('omie_invoice_checks')
-          .select('doc_type, nf_number, item_index, product_code, product_name, checked_by, checked_by_name, checked_at')
+          .select('doc_type, nf_number, item_index, product_code, product_name, checked_by, checked_by_name, checked_at, quantity_checked')
           .eq('company_id', getActiveCompanyId())
           .in('nf_number', numbers.slice(i, i + 150))
           .order('id')
@@ -410,25 +415,54 @@ export default function OmieImport() {
     return map;
   }, [invoiceChecksQuery.data]);
 
+  // Soma uma quantidade à conferência do produto. Produto já completo não muda: vale quem conferiu primeiro.
+  const conferInvoiceProduct = async (invoice: OmieInvoice, index: number, product: OmieProduct, qty: number) => {
+    const { error } = await supabase.rpc('confer_invoice_product', {
+      _company_id: getActiveCompanyId(),
+      _doc_type: invoice.docType ?? 'nfe',
+      _nf_number: nfKey(invoice.number),
+      _item_index: index,
+      _product_code: product.code || null,
+      _product_name: product.name,
+      _qty: qty,
+      _total: product.quantity || 1,
+    });
+    if (error) throw error;
+  };
+
   const toggleCheckMutation = useMutation({
     mutationFn: async ({ invoice, index, product, checked }: { invoice: OmieInvoice; index: number; product: OmieProduct; checked: boolean }) => {
-      const table = (supabase as any).from('omie_invoice_checks');
-      const where = { company_id: getActiveCompanyId(), doc_type: invoice.docType ?? 'nfe', nf_number: nfKey(invoice.number), item_index: index };
-      if (checked) {
-        // Quem marcou primeiro vale: uma segunda marcação do mesmo produto é ignorada.
-        const { error } = await table.upsert(
-          { ...where, product_code: product.code || null, product_name: product.name },
-          { onConflict: 'company_id,doc_type,nf_number,item_index', ignoreDuplicates: true },
-        );
-        if (error) throw error;
-      } else {
-        const { error } = await table.delete().match(where);
-        if (error) throw error;
-      }
+      if (checked) return conferInvoiceProduct(invoice, index, product, product.quantity || 1);
+      const { error } = await supabase.from('omie_invoice_checks').delete().match({
+        company_id: getActiveCompanyId(), doc_type: invoice.docType ?? 'nfe', nf_number: nfKey(invoice.number), item_index: index,
+      });
+      if (error) throw error;
     },
     onError: () => toast.error('Não consegui salvar a conferência. Tente de novo.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['omie-invoice-checks'] }),
   });
+
+  // Conferência por código de barras (nota de foto/PDF não tem conferência prévia)
+  const conferInvoice = productsInvoice && productsInvoice.id !== 'extract' ? productsInvoice : null;
+  const eans = useProductEans((conferInvoice?.products ?? []).map((p) => p.code), !!conferInvoice);
+  const openScanner = () => {
+    unlockScanSound();
+    setScanOpen(true);
+  };
+  const scanItems: ScanItem[] = (conferInvoice?.products ?? []).map((p, i) => ({
+    key: String(i),
+    name: p.name,
+    code: p.code,
+    ean: eans.eanOf(p.code),
+    unit: p.unit,
+    total: p.quantity,
+    done: invoiceCheckedQty(checkForProduct(checksByInvoice.get(checkKey(conferInvoice!)), i, p), p),
+  }));
+  const saveScan = async (item: ScanItem, qty: number) => {
+    const index = Number(item.key);
+    await conferInvoiceProduct(conferInvoice!, index, conferInvoice!.products![index], qty);
+    await queryClient.invalidateQueries({ queryKey: ['omie-invoice-checks'] });
+  };
 
 
   // Filter invoices by date range and search term client-side
@@ -1474,17 +1508,29 @@ export default function OmieImport() {
             }
             return (
               <>
+                {isOmieInvoice && !routeCreated && (
+                  <div className="space-y-1.5">
+                    {scanItems.some((i) => i.ean) && (
+                      <Button type="button" className="w-full h-11" onClick={openScanner}>
+                        <ScanBarcode className="w-4 h-4 mr-2" /> Ler código de barras
+                      </Button>
+                    )}
+                    <EanRefresh eans={eans} />
+                  </div>
+                )}
                 {isOmieInvoice && (
                   <p className="text-xs text-muted-foreground" data-testid="nota-conferencia-resumo">
                     {routeCreated
                       ? 'A rota desta nota já foi criada. A conferência continua na tela de Rotas.'
-                      : `1ª conferência: ${done} de ${products.length}. Toque no produto para marcar.`}
+                      : `1ª conferência: ${done} de ${products.length}. Leia o código de barras; produto sem EAN é marcado por toque.`}
                   </p>
                 )}
-                <ScrollArea className="max-h-[400px]">
+                <div>
                   <div className="space-y-2">
                     {products.map((product, idx) => {
                       const check = isOmieInvoice ? checkForProduct(checks, idx, product) : null;
+                      const complete = isInvoiceCheckDone(check);
+                      const ean = isOmieInvoice ? eans.eanOf(product.code) : null;
                       const canToggle = isOmieInvoice && !routeCreated;
                       const body = (
                         <>
@@ -1493,17 +1539,18 @@ export default function OmieImport() {
                               <span
                                 className={cn(
                                   "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border",
-                                  check ? "border-green-500 bg-green-500 text-white" : "border-muted-foreground/40",
+                                  complete ? "border-green-500 bg-green-500 text-white" : "border-muted-foreground/40",
                                 )}
                               >
-                                {check && <Check className="h-3.5 w-3.5" />}
+                                {complete && <Check className="h-3.5 w-3.5" />}
                               </span>
                             )}
                             <p className="font-medium text-sm break-words whitespace-normal">{product.name}</p>
                           </div>
                           <div className="flex items-center justify-between">
                             <div className="text-xs text-muted-foreground">
-                              {product.code && <span>Cód: {product.code}</span>}
+                              {product.code && <span className="mr-1.5">Cód: {product.code}</span>}
+                              {isOmieInvoice && <EanTag ean={ean} loading={eans.loading} />}
                             </div>
                             <div className="text-right shrink-0">
                               <span className="font-semibold text-sm">{product.quantity} {product.unit}</span>
@@ -1511,6 +1558,11 @@ export default function OmieImport() {
                               <span className="text-xs font-medium text-primary ml-2">{formatBRL(product.totalValue)}</span>
                             </div>
                           </div>
+                          {isOmieInvoice && (
+                            <p className="text-xs font-medium tabular-nums">
+                              Conferido {fmtQty(invoiceCheckedQty(check, product))} de {fmtQty(product.quantity)} {product.unit}
+                            </p>
+                          )}
                           {check && (
                             <p className="text-xs text-green-600 dark:text-green-400">
                               1ª conferência por {check.checked_by_name || 'Usuário'} · {format(new Date(check.checked_at), "dd/MM/yy, HH:mm")}
@@ -1520,28 +1572,40 @@ export default function OmieImport() {
                       );
                       const cls = cn(
                         "w-full text-left p-3 rounded-lg border space-y-1",
-                        check ? "border-green-500 bg-green-500/10" : "bg-muted/30",
+                        complete ? "border-green-500 bg-green-500/10" : "bg-muted/30",
                       );
                       return canToggle ? (
-                        <button
-                          key={idx}
-                          type="button"
-                          role="checkbox"
-                          aria-checked={!!check}
-                          aria-label={`1ª conferência: ${product.name}`}
-                          data-testid="nota-produto"
-                          disabled={toggleCheckMutation.isPending}
-                          className={cn(cls, "transition-colors hover:border-green-500/60 disabled:opacity-70")}
-                          onClick={() => toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: !check })}
-                        >
-                          {body}
-                        </button>
+                        <div key={idx}>
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={complete}
+                            aria-label={`1ª conferência: ${product.name}`}
+                            data-testid="nota-produto"
+                            disabled={toggleCheckMutation.isPending || (!complete && eans.loading)}
+                            className={cn(cls, "transition-colors hover:border-green-500/60 disabled:opacity-70")}
+                            onClick={() => (!complete && ean
+                              ? openScanner()
+                              : toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: !complete }))}
+                          >
+                            {body}
+                          </button>
+                          {check && !complete && (
+                            <button
+                              type="button"
+                              className="mt-1 text-xs text-muted-foreground underline underline-offset-2"
+                              onClick={() => toggleCheckMutation.mutate({ invoice: productsInvoice, index: idx, product, checked: false })}
+                            >
+                              Zerar contagem
+                            </button>
+                          )}
+                        </div>
                       ) : (
                         <div key={idx} data-testid="nota-produto" className={cls}>{body}</div>
                       );
                     })}
                   </div>
-                </ScrollArea>
+                </div>
               </>
             );
           })()}
@@ -1550,6 +1614,7 @@ export default function OmieImport() {
               Fechar
             </Button>
           </DialogFooter>
+          <BarcodeScanDialog open={scanOpen && !!conferInvoice} onOpenChange={setScanOpen} stage="1ª conferência" items={scanItems} onConfirm={saveScan} />
         </DialogContent>
       </Dialog>
 

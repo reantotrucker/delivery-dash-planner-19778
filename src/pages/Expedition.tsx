@@ -59,7 +59,13 @@ import {
   Plus,
   Tag,
   Ship,
+  ScanBarcode,
 } from "lucide-react";
+import { BarcodeScanDialog } from "@/components/conference/BarcodeScanDialog";
+import { EanRefresh, EanTag } from "@/components/conference/EanInfo";
+import { useProductEans } from "@/hooks/useProductEans";
+import { fmtQty, type ScanItem } from "@/lib/barcode";
+import { unlockScanSound } from "@/lib/scanSound";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -105,6 +111,8 @@ interface ExpeditionItem {
   checked2: boolean;
   checked2_at: string | null;
   checked2_by: string | null;
+  checked_qty: number;
+  checked2_qty: number;
 }
 
 const formatBRL = (v?: number | null) =>
@@ -344,6 +352,7 @@ export default function Expedition() {
       return (data || []) as ExpeditionItem[];
     },
   });
+  const eans = useProductEans(items.map((i) => i.code), !!openOrder);
 
   // Progresso da 2ª conferência dos pedidos de balcão
   const balcaoIds = orders.filter((o) => o.status === "BALCAO" && !o.delivered_at).map((o) => o.id);
@@ -572,13 +581,19 @@ export default function Expedition() {
         checked: !item.checked,
         checked_at: !item.checked ? new Date().toISOString() : null,
         checked_by: !item.checked ? (user?.id ?? null) : null,
+        ...(item.checked ? { checked_qty: 0 } : {}),
       })
       .eq("id", item.id);
     if (error) {
       toast.error("Erro ao conferir item");
       return;
     }
-    if (!item.checked && openOrder && openOrder.status === "AGUARDANDO" && user?.id) {
+    if (!item.checked) await markConferente();
+    queryClient.invalidateQueries({ queryKey: ["expedition-items", openOrder?.id] });
+  };
+
+  const markConferente = async () => {
+    if (openOrder && openOrder.status === "AGUARDANDO" && user?.id) {
       await supabase
         .from("expedition_orders")
         .update({ checked_by: user.id })
@@ -586,6 +601,42 @@ export default function Expedition() {
       setOpenOrder({ ...openOrder, checked_by: user.id });
       queryClient.invalidateQueries({ queryKey: ["expedition-orders"] });
     }
+  };
+
+  // Conferência por código de barras: a etapa segue a situação do pedido
+  const scanStep: 1 | 2 | null =
+    !canOperate || !openOrder ? null
+      : openOrder.status === "AGUARDANDO" ? 1
+      : openOrder.status === "BALCAO" && !openOrder.delivered_at ? 2
+      : null;
+  const [scanOpen, setScanOpen] = useState(false);
+  const openScanner = () => {
+    unlockScanSound();
+    setScanOpen(true);
+  };
+  const scanItems: ScanItem[] = items.map((i) => ({
+    key: i.id,
+    name: i.name,
+    code: i.code,
+    ean: eans.eanOf(i.code),
+    unit: i.unit,
+    total: Number(i.quantity),
+    done: Number(scanStep === 2 ? i.checked2_qty : i.checked_qty),
+  }));
+  const saveScan = async (item: ScanItem, qty: number) => {
+    if (!scanStep) throw new Error("Pedido sem etapa de conferência aberta");
+    const { error } = await supabase.rpc("confer_expedition_item", { _item_id: item.key, _step: scanStep, _qty: qty });
+    if (error) throw error;
+    if (scanStep === 1) await markConferente();
+    else queryClient.invalidateQueries({ queryKey: ["expedition-check2-counts", companyId] });
+    await queryClient.invalidateQueries({ queryKey: ["expedition-items", openOrder?.id] });
+  };
+  const clearPartial = async (item: ExpeditionItem, step: 1 | 2) => {
+    const { error } = await supabase
+      .from("expedition_order_items")
+      .update(step === 1 ? { checked_qty: 0, checked_at: null, checked_by: null } : { checked2_qty: 0, checked2_at: null, checked2_by: null })
+      .eq("id", item.id);
+    if (error) toast.error("Erro ao zerar a contagem");
     queryClient.invalidateQueries({ queryKey: ["expedition-items", openOrder?.id] });
   };
 
@@ -599,7 +650,8 @@ export default function Expedition() {
         checked2: next,
         checked2_at: next ? new Date().toISOString() : null,
         checked2_by: next ? (user?.id ?? null) : null,
-      } as any)
+        ...(next ? {} : { checked2_qty: 0 }),
+      })
       .eq("id", item.id);
     if (error) {
       toast.error("Erro na 2ª conferência");
@@ -614,7 +666,7 @@ export default function Expedition() {
     if (order.status !== "AGUARDANDO") return;
     await supabase
       .from("expedition_order_items")
-      .update({ checked: false, checked_at: null })
+      .update({ checked: false, checked_at: null, checked_qty: 0 })
       .eq("expedition_order_id", order.id);
     await supabase
       .from("expedition_orders")
@@ -706,7 +758,7 @@ export default function Expedition() {
       if (error) throw error;
       await supabase
         .from("expedition_order_items")
-        .update({ checked: false, checked_at: null, checked2: false, checked2_at: null, checked2_by: null } as any)
+        .update({ checked: false, checked_at: null, checked2: false, checked2_at: null, checked2_by: null, checked_qty: 0, checked2_qty: 0 })
         .eq("expedition_order_id", openOrder.id);
 
       toast.success("Pedido retornou para Aguardando");
@@ -1068,12 +1120,24 @@ const statusStyle = (s: Status) =>
           }
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100%-1rem)] max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>
               {openOrder?.client} — {openOrder?.doc_type} {openOrder?.doc_number}
             </DialogTitle>
           </DialogHeader>
+
+          {items.length > 0 && scanStep && (
+            <div className="space-y-1.5">
+              {items.some((i) => eans.eanOf(i.code)) && (
+                <Button type="button" className="w-full h-11" onClick={openScanner}>
+                  <ScanBarcode className="w-4 h-4 mr-2" />
+                  Ler código de barras · {scanStep}ª conf.
+                </Button>
+              )}
+              <EanRefresh eans={eans} />
+            </div>
+          )}
 
           <div className="max-h-[45vh] overflow-y-auto space-y-2">
             {items.length === 0 && (
@@ -1082,12 +1146,13 @@ const statusStyle = (s: Status) =>
             {items.map((i) => (
               <label
                 key={i.id}
+                data-testid="expedicao-produto"
                 className="flex items-start gap-3 p-2 rounded-md border border-border cursor-pointer"
               >
                 <Checkbox
                   checked={i.checked}
-                  onCheckedChange={() => toggleItem(i)}
-                  disabled={!canOperate || openOrder?.status !== "AGUARDANDO"}
+                  onCheckedChange={() => (!i.checked && eans.eanOf(i.code) ? openScanner() : toggleItem(i))}
+                  disabled={!canOperate || openOrder?.status !== "AGUARDANDO" || (!i.checked && eans.loading)}
                 />
                 <div className="flex-1">
                   <p className={cn("text-sm font-medium", i.checked && "line-through text-muted-foreground")}>
@@ -1104,11 +1169,20 @@ const statusStyle = (s: Status) =>
                         {i.family}
                       </span>
                     )}
+                    <EanTag ean={eans.eanOf(i.code)} loading={eans.loading} />
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {i.quantity} {i.unit || "UN"} · {formatBRL(i.total_value)}
                   </p>
-                  {i.checked && i.checked_by && (
+                  <p className="text-xs font-medium tabular-nums">
+                    Conferido {fmtQty(Number(i.checked_qty))} de {fmtQty(Number(i.quantity))}
+                    {!i.checked && Number(i.checked_qty) > 0 && scanStep === 1 && (
+                      <button type="button" className="ml-2 font-normal text-muted-foreground underline underline-offset-2" onClick={(e) => { e.preventDefault(); clearPartial(i, 1); }}>
+                        Zerar contagem
+                      </button>
+                    )}
+                  </p>
+                  {(i.checked || Number(i.checked_qty) > 0) && i.checked_by && (
                     <p className="text-xs text-primary font-medium">
                       Conferido por {conferenteName(i.checked_by) || "—"}
                       {i.checked_at && ` · ${manausShort(i.checked_at)}`}
@@ -1117,10 +1191,11 @@ const statusStyle = (s: Status) =>
                   {openOrder?.status === "BALCAO" && !openOrder?.delivered_at && (
                     <button
                       type="button"
-                      disabled={!canOperate}
+                      disabled={!canOperate || (!i.checked2 && eans.loading)}
                       onClick={(e) => {
                         e.preventDefault();
-                        toggleItem2(i);
+                        if (!i.checked2 && eans.eanOf(i.code)) openScanner();
+                        else toggleItem2(i);
                       }}
                       className={cn(
                         "mt-1.5 w-full flex items-center gap-2 p-1.5 rounded-md border text-xs font-medium transition-colors",
@@ -1131,14 +1206,19 @@ const statusStyle = (s: Status) =>
                     >
                       <PackageCheck className="w-3.5 h-3.5 shrink-0" />
                       <span className="text-left">
-                        2ª conf. com o cliente
-                        {i.checked2 && i.checked2_by && (
+                        2ª conf. com o cliente · {fmtQty(Number(i.checked2_qty))} de {fmtQty(Number(i.quantity))}
+                        {(i.checked2 || Number(i.checked2_qty) > 0) && i.checked2_by && (
                           <span className="block font-normal">
                             {conferenteName(i.checked2_by) || "—"}
                             {i.checked2_at && ` · ${manausShort(i.checked2_at)}`}
                           </span>
                         )}
                       </span>
+                    </button>
+                  )}
+                  {scanStep === 2 && !i.checked2 && Number(i.checked2_qty) > 0 && (
+                    <button type="button" className="mt-1 text-xs text-muted-foreground underline underline-offset-2" onClick={(e) => { e.preventDefault(); clearPartial(i, 2); }}>
+                      Zerar contagem
                     </button>
                   )}
                 </div>
@@ -1185,6 +1265,14 @@ const statusStyle = (s: Status) =>
               </Button>
             </DialogFooter>
           )}
+
+          <BarcodeScanDialog
+            open={scanOpen && scanStep !== null}
+            onOpenChange={setScanOpen}
+            stage={scanStep === 2 ? "2ª conferência com o cliente" : "1ª conferência"}
+            items={scanItems}
+            onConfirm={saveScan}
+          />
         </DialogContent>
       </Dialog>
 

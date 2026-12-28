@@ -299,6 +299,64 @@ async function fetchProductFamilies(
   return result;
 }
 
+// --- EAN dos produtos (conferência por código de barras) ---
+// Com EAN o valor vale 24 h; sem EAN só 10 min, para um EAN cadastrado depois aparecer logo.
+async function productEans(codes: string[], force: boolean, appKey: string, appSecret: string) {
+  const eans: Record<string, string> = {};
+  const failed: string[] = [];
+  const prefix = 'prodean:';
+  const known = new Map<string, { ean: string; at: number }>();
+  const sb = getSupabase();
+  for (let i = 0; i < codes.length; i += 100) {
+    const { data } = await sb.from('omie_cache').select('cache_key, cache_value')
+      .in('cache_key', codes.slice(i, i + 100).map(c => pk(prefix + c)));
+    (data || []).forEach((r: any) => known.set(String(r.cache_key).slice(pk(prefix).length), r.cache_value));
+  }
+  const MINUTE = 60_000;
+  const missing = codes.filter(c => {
+    const k = known.get(c);
+    // Mesmo forçado, uma resposta de menos de 1 min vale: a Omie recusa consultas repetidas
+    const maxAge = force ? MINUTE : k?.ean ? 24 * 60 * MINUTE : 10 * MINUTE;
+    if (!k || Date.now() - k.at > maxAge) return true;
+    eans[c] = k.ean;
+    return false;
+  });
+
+  for (let i = 0; i < missing.length; i += BULK_SIZE) {
+    const batch = missing.slice(i, i + BULK_SIZE);
+    try {
+      const res = await fetch(`${OMIE_API_URL}/geral/produtos/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({
+          call: 'ListarProdutos', app_key: appKey, app_secret: appSecret,
+          param: [{
+            pagina: 1, registros_por_pagina: BULK_SIZE, apenas_importado_api: 'N', filtrar_apenas_omiepdv: 'N',
+            produtosPorCodigo: batch.map(codigo => ({ codigo })),
+          }],
+        }),
+      });
+      const data = await res.json();
+      if (data?.faultstring && !/n[ãa]o existem registros/i.test(data.faultstring)) throw new Error(data.faultstring);
+      const found = new Map<string, string>(
+        (data?.produto_servico_cadastro || []).map((p: any) => [String(p.codigo).trim(), String(p.ean || '').trim()]),
+      );
+      const at = Date.now();
+      batch.forEach(c => { eans[c] = found.get(c) ?? ''; });
+      await setMultiCache(batch.map(c => ({ key: prefix + c, value: { ean: eans[c], at } })), 24);
+    } catch (e) {
+      console.log('EAN em lote:', (e as Error).message);
+      // Omie fora do ar: vale o último EAN conhecido
+      batch.forEach(c => {
+        const k = known.get(c);
+        if (k) eans[c] = k.ean;
+        else failed.push(c);
+      });
+    }
+  }
+  return { eans, failed };
+}
 
 // Process with cache-aware batching
 async function fetchClientsWithCache(
@@ -1238,6 +1296,15 @@ serve(async (req) => {
 
     if (!OMIE_APP_KEY) throw new Error(`OMIE_APP_KEY${suffix} não configurada`);
     if (!OMIE_APP_SECRET) throw new Error(`OMIE_APP_SECRET${suffix} não configurada`);
+
+    if (body.action === 'product_eans') {
+      if (!Array.isArray(body.codes) || body.codes.length > 200 || body.codes.some((c: unknown) => typeof c !== 'string' || c.length > 60)) {
+        return jsonResponse({ error: 'Lista de produtos inválida' }, 400);
+      }
+      const codes = [...new Set<string>(body.codes.map((c: string) => c.trim()).filter(Boolean))];
+      return await companyCtx.run(`${companySlug}:`, async () =>
+        jsonResponse(await productEans(codes, body.forceRefresh === true, OMIE_APP_KEY, OMIE_APP_SECRET)));
+    }
 
     if (!type || !['nfe', 'nfce'].includes(type)) {
       throw new Error('Tipo inválido. Use "nfe" ou "nfce".');

@@ -1,13 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCompany } from "@/hooks/useCompany";
 import { notifyRouteCheckChanged, setConferringRoute, useRouteConferring } from "@/hooks/useRouteConference";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Package, CheckCircle2, XCircle, User } from "lucide-react";
+import { Package, CheckCircle2, XCircle, User, ScanBarcode } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { useProductEans } from "@/hooks/useProductEans";
+import { BarcodeScanDialog } from "@/components/conference/BarcodeScanDialog";
+import { EanRefresh, EanTag } from "@/components/conference/EanInfo";
+import { fmtQty, type ScanItem } from "@/lib/barcode";
+import { unlockScanSound } from "@/lib/scanSound";
+import { manausShort } from "@/lib/manausTime";
 
 interface ProductChecklistDialogProps {
   routeId: string;
@@ -32,6 +38,10 @@ interface RouteProduct {
   checked2: boolean;
   checked2_at: string | null;
   checked2_by: string | null;
+  checked_by_name: string | null;
+  checked2_by_name: string | null;
+  checked_qty: number;
+  checked2_qty: number;
 }
 
 export const ProductChecklistDialog = ({
@@ -41,6 +51,10 @@ export const ProductChecklistDialog = ({
   onOpenChange,
 }: ProductChecklistDialogProps) => {
   const queryClient = useQueryClient();
+  const { isAdmin, isMotorista } = useAuth();
+  // Mesma regra do banco: só administrador e motorista conferem os produtos da rota
+  const canCheck = isAdmin || isMotorista;
+  const [scanStep, setScanStep] = useState<1 | 2 | null>(null);
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["route-products", routeId],
@@ -55,6 +69,29 @@ export const ProductChecklistDialog = ({
     },
     enabled: open,
   });
+  const eans = useProductEans(products.map((p) => p.code), open);
+
+  const openScanner = (step: 1 | 2) => {
+    unlockScanSound();
+    setScanStep(step);
+  };
+  const scanItems: ScanItem[] = products.map((p) => ({
+    key: p.id,
+    name: p.name,
+    code: p.code,
+    ean: eans.eanOf(p.code),
+    unit: p.unit,
+    total: Number(p.quantity),
+    done: Number(scanStep === 2 ? p.checked2_qty : p.checked_qty),
+  }));
+  const saveScan = async (item: ScanItem, qty: number) => {
+    const { error } = await supabase.rpc("confer_route_product", { _product_id: item.key, _step: scanStep ?? 1, _qty: qty });
+    if (error) throw error;
+    notifyRouteCheckChanged();
+    queryClient.invalidateQueries({ queryKey: ["profiles-for-checklist"] });
+    queryClient.invalidateQueries({ queryKey: ["route-product-counts"] });
+    await queryClient.invalidateQueries({ queryKey: ["route-products", routeId] });
+  };
 
   const { data: currentUser } = useQuery({
     queryKey: ["current-user"],
@@ -123,6 +160,7 @@ export const ProductChecklistDialog = ({
           checked_at: checked ? new Date().toISOString() : null,
           checked_by: checked ? currentUser?.id ?? null : null,
           checked_by_name: checked ? myName || currentUser?.email || null : null,
+          ...(checked ? {} : { checked_qty: 0 }),
         })
         .eq("id", productId);
       // Vários usuários podem separar ao mesmo tempo: vale quem marcou primeiro
@@ -149,6 +187,7 @@ export const ProductChecklistDialog = ({
           checked2_at: checked2 ? new Date().toISOString() : null,
           checked2_by: checked2 ? currentUser?.id ?? null : null,
           checked2_by_name: checked2 ? myName || currentUser?.email || null : null,
+          ...(checked2 ? {} : { checked2_qty: 0 }),
         })
         .eq("id", productId);
       if (error) throw error;
@@ -170,7 +209,7 @@ export const ProductChecklistDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="w-[calc(100%-1rem)] max-w-lg max-h-[92dvh] flex flex-col p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Package className="w-5 h-5" />
@@ -211,6 +250,17 @@ export const ProductChecklistDialog = ({
               </div>
             </div>
           )}
+          {totalCount > 0 && canCheck && products.some((p) => eans.eanOf(p.code)) && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button type="button" className="h-11 bg-green-600 text-white hover:bg-green-700" onClick={() => openScanner(1)}>
+                <ScanBarcode className="w-4 h-4 mr-1.5" /> Ler · 1ª conf.
+              </Button>
+              <Button type="button" className="h-11 bg-blue-600 text-white hover:bg-blue-700" onClick={() => openScanner(2)}>
+                <ScanBarcode className="w-4 h-4 mr-1.5" /> Ler · 2ª conf.
+              </Button>
+            </div>
+          )}
+          {totalCount > 0 && <EanRefresh eans={eans} />}
         </DialogHeader>
 
         {isLoading ? (
@@ -221,11 +271,11 @@ export const ProductChecklistDialog = ({
             <p className="text-sm">Nenhum produto cadastrado para esta rota</p>
           </div>
         ) : (
-          <ScrollArea className="max-h-[400px]">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="space-y-2">
               {products.map((product) => {
                 const bothChecked = product.checked && product.checked2;
-                const oneChecked = product.checked || product.checked2;
+                const ean = eans.eanOf(product.code);
                 const borderClass = bothChecked
                   ? "border-blue-500 bg-blue-500/10"
                   : product.checked
@@ -235,6 +285,7 @@ export const ProductChecklistDialog = ({
                 return (
                   <div
                     key={product.id}
+                    data-testid="rota-produto"
                     className={`p-3 rounded-lg border transition-all duration-200 ${borderClass}`}
                   >
                     {/* Product info */}
@@ -254,6 +305,7 @@ export const ProductChecklistDialog = ({
                               {product.family}
                             </span>
                           )}
+                          <EanTag ean={ean} loading={eans.loading} />
                         </div>
                         <div className="text-right shrink-0">
                           <span className="font-semibold text-sm">
@@ -275,61 +327,38 @@ export const ProductChecklistDialog = ({
 
                     {/* Two check buttons */}
                     <div className="flex gap-2 mt-2">
-                      {/* 1ª Conferência - Verde */}
-                      <button
-                        onClick={() => toggleCheck1.mutate({ productId: product.id, checked: !product.checked })}
-                        className={`flex-1 flex items-center gap-2 p-2 rounded-md border transition-all text-xs font-medium ${
-                          product.checked
-                            ? "border-green-500 bg-green-500/20 text-green-700 dark:text-green-400"
-                            : "border-muted bg-muted/30 text-muted-foreground hover:border-green-400"
-                        }`}
-                      >
-                        {product.checked ? (
-                          <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-muted-foreground shrink-0" />
-                        )}
-                        <div className="text-left min-w-0">
-                          <div>1ª Conf.</div>
-                          {product.checked && product.checked_by && (
-                            <div className="flex items-center gap-1 mt-0.5 truncate">
-                              <User className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{getCheckedByName(product.checked_by)}</span>
-                            </div>
-                          )}
-                        </div>
-                      </button>
-
-                      {/* 2ª Conferência - Azul */}
-                      <button
-                        onClick={() => toggleCheck2.mutate({ productId: product.id, checked2: !product.checked2 })}
-                        className={`flex-1 flex items-center gap-2 p-2 rounded-md border transition-all text-xs font-medium ${
-                          product.checked2
-                            ? "border-blue-500 bg-blue-500/20 text-blue-700 dark:text-blue-400"
-                            : "border-muted bg-muted/30 text-muted-foreground hover:border-blue-400"
-                        }`}
-                      >
-                        {product.checked2 ? (
-                          <CheckCircle2 className="w-4 h-4 text-blue-500 shrink-0" />
-                        ) : (
-                          <XCircle className="w-4 h-4 text-muted-foreground shrink-0" />
-                        )}
-                        <div className="text-left min-w-0">
-                          <div>2ª Conf.</div>
-                          {product.checked2 && product.checked2_by && (
-                            <div className="flex items-center gap-1 mt-0.5 truncate">
-                              <User className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{getCheckedByName(product.checked2_by)}</span>
-                            </div>
-                          )}
-                        </div>
-                      </button>
+                      <StepButton
+                        label="1ª Conf."
+                        tone="green"
+                        checked={product.checked}
+                        done={Number(product.checked_qty)}
+                        total={Number(product.quantity)}
+                        by={product.checked_by_name || getCheckedByName(product.checked_by)}
+                        at={product.checked_at}
+                        scan={!!ean}
+                        disabled={!canCheck || eans.loading || toggleCheck1.isPending}
+                        onMark={() => (ean ? openScanner(1) : toggleCheck1.mutate({ productId: product.id, checked: true }))}
+                        onClear={() => toggleCheck1.mutate({ productId: product.id, checked: false })}
+                      />
+                      <StepButton
+                        label="2ª Conf."
+                        tone="blue"
+                        checked={product.checked2}
+                        done={Number(product.checked2_qty)}
+                        total={Number(product.quantity)}
+                        by={product.checked2_by_name || getCheckedByName(product.checked2_by)}
+                        at={product.checked2_at}
+                        scan={!!ean}
+                        disabled={!canCheck || eans.loading || toggleCheck2.isPending}
+                        onMark={() => (ean ? openScanner(2) : toggleCheck2.mutate({ productId: product.id, checked2: true }))}
+                        onClear={() => toggleCheck2.mutate({ productId: product.id, checked2: false })}
+                      />
                     </div>
                   </div>
                 );
               })}
             </div>
-          </ScrollArea>
+          </div>
         )}
 
         <DialogFooter>
@@ -337,7 +366,74 @@ export const ProductChecklistDialog = ({
             OK
           </Button>
         </DialogFooter>
+
+        <BarcodeScanDialog
+          open={scanStep !== null}
+          onOpenChange={(o) => !o && setScanStep(null)}
+          stage={scanStep === 2 ? "2ª conferência" : "1ª conferência"}
+          items={scanItems}
+          onConfirm={saveScan}
+        />
       </DialogContent>
     </Dialog>
   );
 };
+
+const TONES = {
+  green: { on: "border-green-500 bg-green-500/20 text-green-700 dark:text-green-400", hover: "hover:border-green-400", icon: "text-green-500" },
+  blue: { on: "border-blue-500 bg-blue-500/20 text-blue-700 dark:text-blue-400", hover: "hover:border-blue-400", icon: "text-blue-500" },
+};
+
+interface StepButtonProps {
+  label: string;
+  tone: keyof typeof TONES;
+  checked: boolean;
+  done: number;
+  total: number;
+  by: string | null;
+  at: string | null;
+  /** Produto com EAN: marcar abre o leitor */
+  scan: boolean;
+  disabled: boolean;
+  onMark: () => void;
+  onClear: () => void;
+}
+
+/** Uma etapa da conferência de um produto: quantidade conferida, quem conferiu e a hora. */
+function StepButton({ label, tone, checked, done, total, by, at, scan, disabled, onMark, onClear }: StepButtonProps) {
+  const t = TONES[tone];
+  const partial = !checked && done > 0;
+  const Icon = checked ? CheckCircle2 : scan ? ScanBarcode : XCircle;
+  return (
+    <div className="flex-1 min-w-0">
+      <button
+        type="button"
+        aria-pressed={checked}
+        disabled={disabled}
+        onClick={checked ? onClear : onMark}
+        className={`w-full flex items-center gap-2 p-2 rounded-md border transition-all text-xs font-medium disabled:cursor-not-allowed ${
+          checked ? t.on : `border-muted bg-muted/30 text-muted-foreground ${t.hover}`
+        }`}
+      >
+        <Icon className={`w-4 h-4 shrink-0 ${checked ? t.icon : "text-muted-foreground"}`} />
+        <div className="text-left min-w-0">
+          <div>
+            {label} · <span className="tabular-nums">{fmtQty(done)} de {fmtQty(total)}</span>
+          </div>
+          {(checked || partial) && by && (
+            <div className="flex items-center gap-1 mt-0.5">
+              <User className="w-3 h-3 shrink-0" />
+              <span className="truncate">{by}</span>
+            </div>
+          )}
+          {(checked || partial) && at && <div className="mt-0.5 font-normal">{manausShort(at)}</div>}
+        </div>
+      </button>
+      {partial && (
+        <button type="button" disabled={disabled} onClick={onClear} className="mt-1 text-xs text-muted-foreground underline underline-offset-2 disabled:opacity-50">
+          Zerar contagem
+        </button>
+      )}
+    </div>
+  );
+}
