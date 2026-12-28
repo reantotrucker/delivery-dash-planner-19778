@@ -5,7 +5,7 @@ import { canReturnToAuthorization } from "./authorization.ts";
 const UPSTREAM = "https://lrdiymbaladmmoczifnd.supabase.co/functions/v1/interior-pedidos";
 const REABRIVEIS = new Set(["conferido", "enviado", "enviado_omie"]);
 const ENVIADOS = new Set(["enviado", "enviado_omie"]);
-const ACOES = new Set(["listar", "detalhe", "salvar_conferencia", "enviar_omie", "relatorio", "excluir", "reabrir", "retornar_autorizacao"]);
+const ACOES = new Set(["listar", "detalhe", "salvar_conferencia", "enviar_omie", "relatorio", "excluir", "reabrir", "retornar_autorizacao", "sincronizar_conferencias"]);
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -108,6 +108,22 @@ Deno.serve(async (req) => {
         body: JSON.stringify({ ...b, usuario }),
       });
 
+    // Sincroniza a 1ª conferência dos pedidos do interior já conferidos/enviados para uso no Importar Omie
+    if (acao === "sincronizar_conferencias") {
+      const up = await callUpstream({ acao: "listar", status: ["conferido", "enviado", "enviado_omie"] });
+      const parsed = await up.json().catch(() => null);
+      const pedidos: any[] = Array.isArray(parsed?.pedidos) ? parsed.pedidos : [];
+      if (pedidos.length) {
+        try { await aplicarCorrecoes(supabase, parsed); } catch (e) { console.error("Sync correções:", (e as Error).message); }
+        try { await preencherCodigosProduto(pedidos); } catch (e) { console.error("Sync códigos:", (e as Error).message); }
+        const re = await supabase.from("interior_reopened_orders").select("pedido_id");
+        const reSet = new Set((re.data || []).map((r: any) => String(r.pedido_id)));
+        const prontos = pedidos.filter((p) => !reSet.has(String(p?.id)));
+        await salvarConferenciasParaRota(prontos);
+      }
+      return json({ success: true });
+    }
+
     if (acao === "retornar_autorizacao") {
       const pedidoId = typeof body.pedido_id === "string" ? body.pedido_id.trim() : "";
       if (!/^[0-9a-f-]{36}$/i.test(pedidoId)) return json({ error: "Pedido inválido" }, 400);
@@ -177,6 +193,13 @@ Deno.serve(async (req) => {
               })
               .eq("pedido_id", pedidoId);
             await limparCacheFaturamento(String(p.numero_pedido_omie));
+            try {
+              const corrPed = { ...p, itens: corr.itens, interior_conferido_por: corr.corrigido_by_name ?? p.interior_conferido_por, interior_conferido_em: corr.corrigido_at ?? p.interior_conferido_em };
+              await preencherCodigosProduto([corrPed]);
+              await salvarConferenciasParaRota([corrPed]);
+            } catch (e) {
+              console.error("Salvar conferência pós-correção:", (e as Error).message);
+            }
             return json({ success: true, alterado: true, codigo_pedido_omie: codigo });
           } catch (e) {
             const msg = (e as Error).message || "Erro ao corrigir o pedido na Omie";
@@ -342,6 +365,21 @@ Deno.serve(async (req) => {
       await supabase.from("interior_reopened_orders").delete().eq("pedido_id", body.pedido_id);
     }
 
+    // Envio concluído para a Omie: grava o retrato da 1ª conferência para levar à rota
+    if (upstream.ok && acao === "enviar_omie" && typeof body.pedido_id === "string") {
+      try {
+        const det = await callUpstream({ acao: "detalhe", pedido_id: body.pedido_id });
+        const dj = await det.json().catch(() => null);
+        if (dj?.pedido) {
+          await aplicarCorrecoes(supabase, dj);
+          await preencherCodigosProduto([dj.pedido]);
+          await salvarConferenciasParaRota([dj.pedido]);
+        }
+      } catch (e) {
+        console.error("Salvar conferência pós-envio:", (e as Error).message);
+      }
+    }
+
     // Remove pedidos excluídos pelo admin da lista e dos relatórios; acrescenta o código do produto
     if (upstream.ok && (acao === "listar" || acao === "relatorio" || acao === "detalhe")) {
       try {
@@ -416,6 +454,15 @@ Deno.serve(async (req) => {
           if (acao === "listar" && Array.isArray(parsed?.pedidos) && upstreamBody !== body) {
             parsed.pedidos = parsed.pedidos.filter((p: any) => p?.status !== "faturado");
           }
+          try {
+            const prontos: any[] = [
+              ...(Array.isArray(parsed?.pedidos) ? parsed.pedidos : []),
+              ...(parsed?.pedido ? [parsed.pedido] : []),
+            ];
+            await salvarConferenciasParaRota(prontos);
+          } catch (e) {
+            console.error("Salvar conferências para rota:", (e as Error).message);
+          }
         }
         return json(parsed, upstream.status);
       } catch {
@@ -437,6 +484,101 @@ const num = (v: unknown) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
+
+const normOmieOrder = (n: unknown) => String(n ?? "").replace(/\D/g, "").replace(/^0+/, "");
+const CONFERIDOS_PARA_ROTA = new Set(["conferido", "enviado", "enviado_omie", "faturado"]);
+
+/**
+ * Guarda o retrato da 1ª conferência dos pedidos do interior vinculados a um pedido da Omie,
+ * para que Importar Omie e Rotas herdem a conferência já feita.
+ */
+async function salvarConferenciasParaRota(pedidos: any[]) {
+  const alvo = pedidos.filter(
+    (p) =>
+      p?.id &&
+      !p.reaberto &&
+      CONFERIDOS_PARA_ROTA.has(String(p.status || "")) &&
+      normOmieOrder(p.numero_pedido_omie) &&
+      Array.isArray(p.itens) &&
+      p.itens.length > 0,
+  );
+  if (!alvo.length) return;
+
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: comp } = await admin.from("companies").select("id").eq("slug", "stock360").maybeSingle();
+  if (!comp?.id) return;
+
+  const pedidoIds = [...new Set(alvo.map((p) => String(p.id)))];
+  const { data: checkRows } = await admin
+    .from("interior_item_checks")
+    .select("pedido_id, cycle, produto_id, quantity_checked, checked_by, checked_by_name, checked_at")
+    .eq("company_id", comp.id)
+    .in("pedido_id", pedidoIds);
+
+  const checksByPedido = new Map<string, any[]>();
+  for (const r of checkRows || []) {
+    const pid = String(r.pedido_id);
+    const list = checksByPedido.get(pid) || [];
+    list.push(r);
+    checksByPedido.set(pid, list);
+  }
+
+  const agora = new Date().toISOString();
+  const rows = alvo.map((p) => {
+    const pid = String(p.id);
+    const pedChecks = checksByPedido.get(pid) || [];
+    const latestCycle = pedChecks.reduce((last, r) => (String(r.cycle || "") > last ? String(r.cycle || "") : last), "");
+    const itemMap = new Map<string, any>();
+    for (const r of pedChecks) {
+      if (String(r.cycle || "") === latestCycle) itemMap.set(String(r.produto_id), r);
+    }
+    const fallbackName = p.interior_conferido_por ? String(p.interior_conferido_por) : null;
+    const fallbackAt = p.interior_conferido_em || p.faturado_em || agora;
+
+    const items = (p.itens as any[])
+      .filter((i) => i && !i.excluido && num(i.quantidade) > 0)
+      .map((i) => {
+        const qty = num(i.quantidade);
+        const chk = i.produto_id ? itemMap.get(String(i.produto_id)) : null;
+        if (chk && num(chk.quantity_checked) > 0) {
+          return {
+            code: i.codigo_sku ? String(i.codigo_sku) : null,
+            name: String(i.descricao || i.nome || ""),
+            quantity: qty,
+            quantity_checked: num(chk.quantity_checked),
+            checked_by: chk.checked_by || null,
+            checked_by_name: chk.checked_by_name || fallbackName,
+            checked_at: chk.checked_at || fallbackAt,
+          };
+        }
+        return {
+          code: i.codigo_sku ? String(i.codigo_sku) : null,
+          name: String(i.descricao || i.nome || ""),
+          quantity: qty,
+          quantity_checked: qty,
+          checked_by: null,
+          checked_by_name: fallbackName,
+          checked_at: fallbackAt,
+        };
+      });
+
+    return {
+      company_id: comp.id,
+      numero_pedido_omie: normOmieOrder(p.numero_pedido_omie),
+      pedido_id: pid,
+      conferido_by: null,
+      conferido_by_name: fallbackName,
+      conferido_at: fallbackAt,
+      items,
+      updated_at: agora,
+    };
+  });
+
+  const { error } = await admin
+    .from("interior_omie_conferences")
+    .upsert(rows, { onConflict: "company_id,numero_pedido_omie" });
+  if (error) console.error("Upsert interior_omie_conferences:", error.message);
+}
 
 /** A Omie pede para aguardar N segundos em consultas repetidas; espera isso (até 45 s). */
 function esperaOmieMs(msg: string) {

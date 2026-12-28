@@ -169,6 +169,13 @@
       "when": 1798489627948,
       "tag": "0023_label_print_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798492904964,
+      "tag": "0024_interior_omie_conferences",
+      "breakpoints": true
     }
   ]
 }

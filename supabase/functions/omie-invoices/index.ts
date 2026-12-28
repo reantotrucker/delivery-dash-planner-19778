@@ -186,11 +186,14 @@ const clientDetails = (data: any) => ({
   cep: data.cep || '',
 });
 
+const normalizeOrderNumber = (n: unknown) => String(n ?? '').replace(/\D/g, '').replace(/^0+/, '');
+
 const orderDetails = (pvp: any) => {
   const rawObs = pvp?.observacoes?.obs_venda || pvp?.obs_venda || pvp?.informacoes_adicionais?.obs_venda || '';
   return {
     obs: parsePreVendaObs(rawObs).obs || rawObs,
     vendedorCode: pvp?.informacoes_adicionais?.codVend || pvp?.cabecalho?.codigo_vendedor || 0,
+    orderNumber: normalizeOrderNumber(pvp?.cabecalho?.numero_pedido),
   };
 };
 
@@ -448,10 +451,11 @@ async function fetchOrdersWithCache(
   appKey: string,
   appSecret: string,
   billedRange?: { from: string; to: string } | null,
-): Promise<{ orderObservations: Map<number, string>; orderVendedorCodes: Map<number, number> }> {
+): Promise<{ orderObservations: Map<number, string>; orderVendedorCodes: Map<number, number>; orderNumbers: Map<number, string> }> {
   const orderObservations = new Map<number, string>();
   const orderVendedorCodes = new Map<number, number>();
-  if (orderIds.length === 0) return { orderObservations, orderVendedorCodes };
+  const orderNumbers = new Map<number, string>();
+  if (orderIds.length === 0) return { orderObservations, orderVendedorCodes, orderNumbers };
 
   const cacheKeys = orderIds.map(id => `order_${id}`);
   const cachedData = await getMultiCached(cacheKeys);
@@ -459,9 +463,10 @@ async function fetchOrdersWithCache(
   let uncachedIds: number[] = [];
   orderIds.forEach(id => {
     const cached = cachedData.get(`order_${id}`);
-    if (cached) {
+    if (cached && cached.orderNumber !== undefined) {
       if (cached.obs) orderObservations.set(id, cached.obs);
       if (cached.vendedorCode) orderVendedorCodes.set(id, cached.vendedorCode);
+      if (cached.orderNumber) orderNumbers.set(id, String(cached.orderNumber));
     } else {
       uncachedIds.push(id);
     }
@@ -491,6 +496,7 @@ async function fetchOrdersWithCache(
         const details = orderDetails(p);
         if (details.obs) orderObservations.set(id, details.obs);
         if (details.vendedorCode) orderVendedorCodes.set(id, details.vendedorCode);
+        if (details.orderNumber) orderNumbers.set(id, details.orderNumber);
         found.push({ key: `order_${id}`, value: details });
       }
       await setMultiCache(found, 24);
@@ -519,24 +525,25 @@ async function fetchOrdersWithCache(
             body: JSON.stringify(body),
           });
           const orderData = await res.json();
-          if (orderData.faultstring) return { orderId, obs: '', vendedorCode: 0 };
+          if (orderData.faultstring) return { orderId, obs: '', vendedorCode: 0, orderNumber: '' };
           return { orderId, ...orderDetails(orderData.pedido_venda_produto) };
         } catch {
-          return { orderId, obs: '', vendedorCode: 0 };
+          return { orderId, obs: '', vendedorCode: 0, orderNumber: '' };
         }
       }));
-      batchResults.forEach(({ orderId, obs, vendedorCode }) => {
+      batchResults.forEach(({ orderId, obs, vendedorCode, orderNumber }) => {
         if (obs) orderObservations.set(orderId, obs);
         if (vendedorCode) orderVendedorCodes.set(orderId, vendedorCode);
-        if (obs || vendedorCode) {
-          cacheEntries.push({ key: `order_${orderId}`, value: { obs, vendedorCode } });
+        if (orderNumber) orderNumbers.set(orderId, orderNumber);
+        if (obs || vendedorCode || orderNumber) {
+          cacheEntries.push({ key: `order_${orderId}`, value: { obs, vendedorCode, orderNumber } });
         }
       });
       await setMultiCache(cacheEntries, 24);
     }
   }
 
-  return { orderObservations, orderVendedorCodes };
+  return { orderObservations, orderVendedorCodes, orderNumbers };
 }
 
 // --- NFCe: cupons não trazem o id do pedido, mas a pré-venda do PDV gera um
@@ -812,7 +819,7 @@ async function buildNfeResult(
 
   console.log(`Buscando ${uniqueOrderIds.length} pedidos e ${uniqueClientIds.length} clientes (com cache)...`);
 
-  const { orderObservations, orderVendedorCodes } = await fetchOrdersWithCache(uniqueOrderIds, appKey, appSecret, range);
+  const { orderObservations, orderVendedorCodes, orderNumbers } = await fetchOrdersWithCache(uniqueOrderIds, appKey, appSecret, range);
   if (!range && uniqueOrderIds.length > 0 && uniqueClientIds.length > 0) {
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
@@ -831,6 +838,7 @@ async function buildNfeResult(
 
     const orderId = nf.compl?.nIdPedido || 0;
     const orderObs = orderObservations.get(orderId) || '';
+    const orderNumber = orderNumbers.get(orderId) || null;
     const vendedorName = orderVendedorNames.get(orderId) || null;
     const clientId = nf.nfDestInt?.nCodCli;
     return {
@@ -850,6 +858,7 @@ async function buildNfeResult(
       paymentMethod: nf.pag?.[0]?.tPag,
       accessKey: nf.compl?.cChaveNFe,
       orderId,
+      orderNumber,
       orderObservation: orderObs,
       vendedorName,
       // Volumes informados na nota (transp.vol[].qVol) — usados nas etiquetas

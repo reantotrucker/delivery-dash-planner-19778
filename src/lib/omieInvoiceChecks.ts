@@ -11,6 +11,29 @@ export const canDistributeRoutes = (role?: string | null) => role === "admin";
 export const normalizeNfNumber = (n: string | number) =>
   String(n ?? "").replace(/\D/g, "").replace(/^0+/, "") || "0";
 
+/** Número do pedido Omie sem zeros à esquerda, só dígitos (vazio se ausente). */
+export const normalizeOrderNumber = (n?: string | number | null) =>
+  String(n ?? "").replace(/\D/g, "").replace(/^0+/, "");
+
+export interface InteriorOmieCheckItem {
+  code?: string | null;
+  name: string;
+  quantity: number;
+  quantity_checked: number;
+  checked_by?: string | null;
+  checked_by_name?: string | null;
+  checked_at?: string | null;
+}
+
+export interface InteriorOmieConference {
+  numero_pedido_omie: string;
+  pedido_id: string;
+  conferido_by: string | null;
+  conferido_by_name: string | null;
+  conferido_at: string;
+  items: InteriorOmieCheckItem[];
+}
+
 export interface InvoiceCheck {
   doc_type?: string;
   nf_number?: string;
@@ -42,6 +65,53 @@ export interface InvoiceProduct {
 
 const same = (a?: string | null, b?: string | null) =>
   String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+const normText = (a?: string | null) => String(a ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Junta a 1ª conferência já feita na Entrega para o interior com a conferência da nota.
+ * Cada produto da nota herda a marcação do item correspondente (por código SKU ou nome).
+ */
+export function mergeInteriorChecks(
+  products: InvoiceProduct[] | null | undefined,
+  invoiceChecks: InvoiceCheck[] | null | undefined,
+  interior: InteriorOmieConference | null | undefined,
+): InvoiceCheck[] {
+  const base = [...(invoiceChecks ?? [])];
+  if (!interior || !products?.length || !Array.isArray(interior.items) || !interior.items.length) return base;
+
+  const used = new Set<number>();
+  for (let i = 0; i < products.length; i++) {
+    const p = products[i];
+    const existing = checkForProduct(base, i, p);
+    if (isInvoiceCheckDone(existing)) continue;
+
+    let matchIdx = -1;
+    if (p.code) {
+      matchIdx = interior.items.findIndex((it, idx) => !used.has(idx) && it.code && same(it.code, p.code));
+    }
+    if (matchIdx === -1) {
+      matchIdx = interior.items.findIndex((it, idx) => !used.has(idx) && normText(it.name) === normText(p.name));
+    }
+    if (matchIdx === -1) continue;
+    used.add(matchIdx);
+    const it = interior.items[matchIdx];
+    const qtyChecked = Number(it.quantity_checked ?? 0);
+    if (qtyChecked <= 0) continue;
+    const complete = p.quantity > 0 && qtyChecked >= p.quantity;
+    if (existing && !complete && invoiceCheckedQty(existing, p) >= qtyChecked) continue;
+    base.push({
+      item_index: i,
+      product_code: p.code || null,
+      product_name: p.name,
+      checked_by: it.checked_by ?? interior.conferido_by ?? null,
+      checked_by_name: it.checked_by_name ?? interior.conferido_by_name ?? null,
+      checked_at: it.checked_at ?? interior.conferido_at,
+      quantity_checked: complete ? null : qtyChecked,
+    });
+  }
+  return base;
+}
 
 /**
  * Conferência que vale para o produto na posição `index` da nota.

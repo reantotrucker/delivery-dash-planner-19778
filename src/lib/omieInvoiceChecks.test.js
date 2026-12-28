@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { canCheckOmieInvoice, canDistributeRoutes, routeProductRows, checkForProduct, countChecked, normalizeNfNumber } from "./omieInvoiceChecks";
+import { canCheckOmieInvoice, canDistributeRoutes, routeProductRows, checkForProduct, countChecked, normalizeNfNumber, normalizeOrderNumber, mergeInteriorChecks } from "./omieInvoiceChecks";
 
 test("só admin, motorista e expedição conferem no Importar Omie", () => {
   expect(canCheckOmieInvoice("admin")).toBe(true);
@@ -62,4 +62,40 @@ test("conferência parcial da nota não marca o produto, mas a quantidade segue 
   expect(countChecked(checks, products)).toBe(1);
   expect(routeProductRows("r1", products, parcial)[0]).toMatchObject({ checked: false, checked_qty: 1, checked_by_name: "Ana" });
   expect(routeProductRows("r1", products, checks)[0]).toMatchObject({ checked: true, checked_qty: 2 });
+});
+
+test("1ª conferência da Entrega para o interior segue para a nota e para a rota", () => {
+  const interior = {
+    numero_pedido_omie: "75970",
+    pedido_id: "ped-1",
+    conferido_by: "u-rai",
+    conferido_by_name: "Raimundo",
+    conferido_at: "2026-12-28T14:00:00Z",
+    items: [
+      { code: "p1", name: "Papel A4", quantity: 2, quantity_checked: 2, checked_by: "u-rai", checked_by_name: "Raimundo", checked_at: "2026-12-28T13:55:00Z" },
+      { code: null, name: "  TONER  ", quantity: 1, quantity_checked: 1 },
+    ],
+  };
+  const merged = mergeInteriorChecks(products, [], interior);
+  expect(countChecked(merged, products)).toBe(2);
+  const rows = routeProductRows("r2", products, merged);
+  expect(rows[0]).toMatchObject({ checked: true, checked_qty: 2, checked_by: "u-rai", checked_by_name: "Raimundo", checked_at: "2026-12-28T13:55:00Z" });
+  expect(rows[1]).toMatchObject({ checked: true, checked_qty: 1, checked_by: "u-rai", checked_by_name: "Raimundo", checked_at: "2026-12-28T14:00:00Z" });
+});
+
+test("item fora da conferência do interior continua desmarcado e número do pedido ignora zeros", () => {
+  expect(normalizeOrderNumber("0000075970")).toBe("75970");
+  expect(normalizeOrderNumber(null)).toBe("");
+  const interior = {
+    numero_pedido_omie: "75970",
+    pedido_id: "ped-1",
+    conferido_by: null,
+    conferido_by_name: "Raimundo",
+    conferido_at: "2026-12-28T14:00:00Z",
+    items: [{ code: "P1", name: "Papel A4", quantity: 2, quantity_checked: 1 }],
+  };
+  const merged = mergeInteriorChecks(products, [], interior);
+  const rows = routeProductRows("r3", products, merged);
+  expect(rows[0]).toMatchObject({ checked: false, checked_qty: 1, checked_by_name: "Raimundo" });
+  expect(rows[1]).toMatchObject({ checked: false, checked_qty: 0, checked_by_name: null });
 });

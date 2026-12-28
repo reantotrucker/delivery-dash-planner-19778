@@ -5,9 +5,9 @@ import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/rea
 import { format, parse, isWithinInterval, startOfDay, endOfDay, subDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
-import { getActiveCompanyId, getActiveCity } from "@/lib/company";
+import { getActiveCompanyId, getActiveCompanySlug, getActiveCity } from "@/lib/company";
 import { useAuth } from "@/hooks/useAuth";
-import { canDistributeRoutes, checkForProduct, countChecked, invoiceCheckedQty, isInvoiceCheckDone, normalizeNfNumber as nfKey, routeProductRows, type InvoiceCheck } from "@/lib/omieInvoiceChecks";
+import { canDistributeRoutes, checkForProduct, countChecked, invoiceCheckedQty, isInvoiceCheckDone, mergeInteriorChecks, normalizeNfNumber as nfKey, normalizeOrderNumber, routeProductRows, type InteriorOmieConference, type InvoiceCheck } from "@/lib/omieInvoiceChecks";
 import { normalizeBairro, zonaManaus, ZONA_ORDER } from "@/lib/manausZones";
 import { DriverSuggestionBox } from "@/components/DriverSuggestionBox";
 import { RouteEditDialog } from "@/components/routes/RouteEditDialog";
@@ -84,6 +84,7 @@ interface OmieInvoice {
   paymentMethod?: string;
   accessKey?: string;
   orderId?: number;
+  orderNumber?: string | null;
   orderObservation?: string;
   vendedorName?: string | null;
   products?: OmieProduct[];
@@ -408,14 +409,63 @@ export default function OmieImport() {
     enabled: listedNfNumbers.length > 0,
     refetchInterval: 30000,
   });
+
+  // 1ª conferência já feita na Entrega para o interior (Stock 360) vinculada ao pedido da Omie
+  const isStock360 = getActiveCompanySlug() === 'stock360';
+  const listedOrderNumbers = useMemo(
+    () => Array.from(new Set((data?.invoices ?? []).map((i) => normalizeOrderNumber(i.orderNumber)).filter(Boolean))).sort(),
+    [data?.invoices],
+  );
+  useQuery({
+    queryKey: ['interior-sync-conferences', getActiveCompanyId()],
+    queryFn: async () => {
+      await supabase.functions.invoke('interior-proxy', { body: { acao: 'sincronizar_conferencias' } });
+      queryClient.invalidateQueries({ queryKey: ['interior-omie-conferences'] });
+      return true;
+    },
+    enabled: isStock360,
+    staleTime: 2 * 60 * 1000,
+    retry: false,
+  });
+  const fetchInteriorConferences = async (orderNums: string[]): Promise<InteriorOmieConference[]> => {
+    if (!isStock360 || !orderNums.length) return [];
+    const { data: rows, error } = await (supabase as any)
+      .from('interior_omie_conferences')
+      .select('numero_pedido_omie, pedido_id, conferido_by, conferido_by_name, conferido_at, items')
+      .eq('company_id', getActiveCompanyId())
+      .in('numero_pedido_omie', orderNums);
+    if (error) throw error;
+    return (rows ?? []) as InteriorOmieConference[];
+  };
+  const interiorConferencesQuery = useQuery({
+    queryKey: ['interior-omie-conferences', getActiveCompanyId(), listedOrderNumbers],
+    queryFn: () => fetchInteriorConferences(listedOrderNumbers),
+    enabled: isStock360 && listedOrderNumbers.length > 0,
+    refetchInterval: 30000,
+  });
+  const interiorByOrderNumber = useMemo(() => {
+    const map = new Map<string, InteriorOmieConference>();
+    (interiorConferencesQuery.data ?? []).forEach((c) => map.set(c.numero_pedido_omie, c));
+    return map;
+  }, [interiorConferencesQuery.data]);
+
   const checksByInvoice = useMemo(() => {
     const map = new Map<string, InvoiceCheck[]>();
     (invoiceChecksQuery.data ?? []).forEach((c) => {
       const k = `${c.doc_type}:${c.nf_number}`;
       map.set(k, [...(map.get(k) ?? []), c]);
     });
+    if (interiorByOrderNumber.size > 0) {
+      (data?.invoices ?? []).forEach((inv) => {
+        const ord = normalizeOrderNumber(inv.orderNumber);
+        const interior = ord ? interiorByOrderNumber.get(ord) : null;
+        if (!interior) return;
+        const k = checkKey(inv);
+        map.set(k, mergeInteriorChecks(inv.products, map.get(k), interior));
+      });
+    }
     return map;
-  }, [invoiceChecksQuery.data]);
+  }, [invoiceChecksQuery.data, interiorByOrderNumber, data?.invoices]);
 
   // Soma uma quantidade à conferência do produto. Produto já completo não muda: vale quem conferiu primeiro.
   const conferInvoiceProduct = async (invoice: OmieInvoice, index: number, product: OmieProduct, qty: number) => {
@@ -598,6 +648,11 @@ export default function OmieImport() {
         try {
           const docType = invoice.docType ?? 'nfe';
           checks = (await fetchInvoiceChecks([nfKey(invoice.number)])).filter((c) => c.doc_type === docType);
+          const ord = normalizeOrderNumber(invoice.orderNumber);
+          if (isStock360 && ord) {
+            const [interior] = await fetchInteriorConferences([ord]);
+            if (interior) checks = mergeInteriorChecks(invoice.products, checks, interior);
+          }
         } catch (e) {
           console.error('Error reading invoice checks:', e);
           toast.warning('A rota foi criada, mas não consegui trazer a conferência feita na nota.');

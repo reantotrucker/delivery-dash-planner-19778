@@ -512,6 +512,51 @@ export type Database = {
           },
         ]
       }
+      interior_omie_conferences: {
+        Row: {
+          company_id: string
+          conferido_at: string
+          conferido_by: string | null
+          conferido_by_name: string | null
+          id: string
+          items: NonNullable<Json>
+          numero_pedido_omie: string
+          pedido_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          conferido_at?: string
+          conferido_by?: string | null
+          conferido_by_name?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          numero_pedido_omie: string
+          pedido_id: string
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          conferido_at?: string
+          conferido_by?: string | null
+          conferido_by_name?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          numero_pedido_omie?: string
+          pedido_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interior_omie_conferences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interior_order_notes: {
         Row: {
           author_id: string
