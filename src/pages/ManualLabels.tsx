@@ -23,6 +23,7 @@ import {
 import { Tag, Printer, Save, FilePlus2, Trash2, Search, Loader2, Bookmark } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { chooseLabelPrinter, configureLabelPrinter } from "@/components/printing/LabelPrinterDialog";
 import {
   EtiquetaManual,
   LABEL_FONTS,
@@ -47,6 +48,7 @@ async function printLabels(d: ManualLabelData, sender: ManualLabelSender | null)
     import("@/components/labels/EtiquetaManual"),
   ]);
   const PrintView = mod.EtiquetaManualPrint;
+  if (!(await chooseLabelPrinter("Etiqueta manual", <PrintView d={d} sender={sender} />))) return;
   const iframe = document.createElement("iframe");
   iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
   document.body.appendChild(iframe);
@@ -78,7 +80,7 @@ async function printLabels(d: ManualLabelData, sender: ManualLabelSender | null)
 }
 
 export default function ManualLabels() {
-  const { companyId } = useCompany();
+  const { companyId, company } = useCompany();
   const { user } = useAuth();
   const [form, setForm] = useState<ManualLabelData>(emptyManualLabel());
   const [sender, setSender] = useState<ManualLabelSender | null>(null);
@@ -145,7 +147,7 @@ export default function ManualLabels() {
       toast.error(livre ? "Escreva o texto da etiqueta" : "Informe o destinatário");
       return;
     }
-    printLabels(form, sender);
+    printLabels(form, sender).catch((e) => toast.error(e.message));
   };
 
   const handleSave = async (asNew: boolean) => {
@@ -222,6 +224,8 @@ export default function ManualLabels() {
           Etiqueta 100×50 mm. Escolha a quantidade, imprima e salve para usar nas próximas vezes.
         </p>
       </div>
+
+      {company?.slug === "stock360" && <Button variant="outline" className="mb-4 gap-2" onClick={() => configureLabelPrinter()}><Printer className="h-4 w-4" /> Configurar ISD 15 / Ver fila</Button>}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-5">

@@ -1,3 +1,4 @@
+import { chooseLabelPrinter } from "@/components/printing/LabelPrinterDialog";
 import { useEffect, useRef, useState } from "react";
 import { Route } from "./types";
 import { supabase } from "@/integrations/supabase/client";
@@ -136,6 +137,8 @@ export const RouteVolumeDialog = ({ route, open, onOpenChange, canEdit, onSaved 
         boatInfo: route.is_boat ? boatInfo.trim() || null : null,
       };
 
+      if (format === "label" && !(await chooseLabelPrinter(`Volumes — ${route.client}`, <PrintView data={data} />))) return;
+
       const iframe = document.createElement("iframe");
       iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
       document.body.appendChild(iframe);
@@ -167,6 +170,8 @@ export const RouteVolumeDialog = ({ route, open, onOpenChange, canEdit, onSaved 
         root.unmount();
         iframe.remove();
       }, 1500);
+    } catch (error) {
+      toast({ title: "Não foi possível imprimir", description: (error as Error).message, variant: "destructive" });
     } finally {
       setPrinting(false);
     }

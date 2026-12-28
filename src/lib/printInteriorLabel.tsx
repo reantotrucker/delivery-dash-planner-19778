@@ -1,3 +1,4 @@
+import { chooseLabelPrinter } from "@/components/printing/LabelPrinterDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveCompanyId } from "@/lib/company";
 import { InteriorPedido, clienteNome, decodeHtml, recebidoDia } from "@/lib/interior";
@@ -34,6 +35,8 @@ export async function printInteriorLabel(p: InteriorPedido, volumesOverride?: nu
     itens: (p.itens || []).length,
     data: dia ? dia.split("-").reverse().join("/") : null,
   };
+
+  if (!(await chooseLabelPrinter(`Pedido #${data.numeroPedido}`, <PrintView data={data} />))) return;
 
   const iframe = document.createElement("iframe");
   iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";

@@ -1,0 +1,63 @@
+STOCK 360 - IMPRESSAO ISD 15 (Windows 11)
+
+REQUISITOS
+Use o computador onde a ISD 15 ja imprime. Ele precisa ficar ligado,
+com o usuario conectado no Windows, impressora disponivel e internet.
+Mantenha o driver existente e configure nele etiqueta 100 x 50 mm.
+Referencia informada: 10.0.0.128, porta 9100. Nao abra portas no roteador.
+O programa usa a impressora instalada, incluindo USB se esse for o caminho
+que ja funciona. Nao procura nem instala uma impressora automaticamente.
+
+INSTALAR
+1. Extraia TODO o ZIP em uma pasta no computador da impressora.
+2. Entre no aplicativo como administrador da Stock 360.
+3. Em Etiqueta manual, abra Configurar ISD 15 / Ver fila.
+4. Clique Gerar credencial do computador. Copie o endereco e a credencial.
+   A credencial aparece uma vez: nao compartilhe nem envie em conversas.
+5. Execute Instalar.cmd. Cole o endereco e a credencial nos campos.
+6. Selecione a mesma impressora que ja funciona e clique Instalar e iniciar.
+7. Confira no aplicativo: Computador conectado (pode levar 15 segundos).
+8. Envie UMA etiqueta de teste e confira papel, orientacao e dimensoes.
+   Ajustes do driver podem ser necessarios; nao teste grandes quantidades
+   antes de confirmar a etiqueta fisica. Nao foi testado nesta ISD 15.
+
+USAR NO ANDROID E NOS OUTROS PCS
+Abra o aplicativo, prepare a etiqueta e escolha Enviar a ISD 15.
+Isso esta disponivel nas etiquetas manuais, do interior e de volumes 100x50.
+A impressao A4 continua na janela do navegador.
+O Android/PC nao precisa instalar o agente nem o driver.
+A publicacao da nova versao e necessaria para usar no site publicado.
+
+ESTADOS
+Aguardando computador: ainda esta na fila; pode cancelar antes da retirada.
+Retirada pelo computador: nao repetimos automaticamente.
+Enviada a impressora: Windows recebeu; NAO confirma papel impresso.
+Confira a impressora antes de repetir: pode ter saido parte ou tudo.
+Nao reenvie sem conferir o papel, inclusive depois de reiniciar o PC.
+Se ficar sem confirmacao, confira a impressora e reinicie o agente/PC.
+O programa guarda um registro local antes de enviar; ao reiniciar, somente
+confirma o resultado da tentativa anterior, nunca imprime o mesmo pedido.
+
+SEGURANCA E LIMITES
+O programa consulta apenas a fila da empresa vinculada, pela internet.
+A credencial local usa protecao do Windows (DPAPI), so para esse usuario.
+A consulta ocorre a cada 15 segundos enquanto estiver ligado; gera uso
+normal do aplicativo na Lovable Cloud. Nao ha servico externo de impressao.
+A fila permite ate 999 etiquetas e 16 MB por envio. Se exceder o tamanho,
+reduza a quantidade por envio ou use a impressao atual do navegador.
+As imagens saem da fila quando o computador confirma; envios pendentes
+mantem as imagens para permitir imprimir quando o computador reconectar.
+
+TROCAR COMPUTADOR OU CREDENCIAL
+Desative o computador no aplicativo antes de gerar outra credencial.
+Pedidos ja retirados NAO serao enviados ao novo computador automaticamente.
+No antigo, execute Desinstalar.cmd e reinicie. Configure o novo computador.
+Instalacao por usuario: a impressao automatica inicia ao entrar no Windows,
+nao antes do login. Para mudar o driver, reinicie apos configurar novamente.
+
+ARQUIVOS
+Instalar.cmd / Instalar.ps1: configuracao visual e inicio automatico.
+Agente.ps1: programa que envia as etiquetas para o driver do Windows.
+Desinstalar.cmd: remove o inicio automatico.
+Instalacao: %LOCALAPPDATA%\Stock360LabelAgent
+Nao apague pending.json enquanto houver envio aguardando confirmacao.

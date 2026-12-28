@@ -588,6 +588,106 @@ export type Database = {
         }
         Relationships: []
       }
+      label_print_agents: {
+        Row: {
+          company_id: string
+          created_at: string
+          id: string
+          last_seen_at: string | null
+          name: string
+          revoked_at: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          created_at?: string
+          id?: string
+          last_seen_at?: string | null
+          name?: string
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          id?: string
+          last_seen_at?: string | null
+          name?: string
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "label_print_agents_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      label_print_jobs: {
+        Row: {
+          agent_id: string | null
+          claimed_at: string | null
+          company_id: string
+          created_at: string
+          created_by: string
+          finished_at: string | null
+          id: string
+          message: string | null
+          pages: NonNullable<Json>
+          request_id: string
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          claimed_at?: string | null
+          company_id: string
+          created_at?: string
+          created_by: string
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          pages: NonNullable<Json>
+          request_id: string
+          status?: string
+          title: string
+        }
+        Update: {
+          agent_id?: string | null
+          claimed_at?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          pages?: NonNullable<Json>
+          request_id?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "label_print_jobs_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "label_print_agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "label_print_jobs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       manual_label_templates: {
         Row: {
           company_id: string
@@ -1318,6 +1418,29 @@ export type Database = {
         Returns: undefined
       }
       can_check_interior: { Args: { _company_id: string }; Returns: boolean }
+      claim_label_print_job: {
+        Args: { p_agent_id: string }
+        Returns: {
+          agent_id: string | null
+          claimed_at: string | null
+          company_id: string
+          created_at: string
+          created_by: string
+          finished_at: string | null
+          id: string
+          message: string | null
+          pages: NonNullable<Json>
+          request_id: string
+          status: string
+          title: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "label_print_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       clean_omie_cache: { Args: Record<PropertyKey, never>; Returns: undefined }
       confer_expedition_item: {
         Args: { _item_id: string; _qty: number; _step: number }
