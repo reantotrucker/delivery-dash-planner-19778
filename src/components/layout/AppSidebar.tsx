@@ -1,4 +1,4 @@
-import { Home, Settings, BarChart3, Shield, LogOut, ChevronLeft, ChevronRight, Truck, AlertTriangle, FileDown, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag } from "lucide-react";
+import { Home, Settings, BarChart3, Shield, LogOut, ChevronLeft, ChevronRight, Truck, AlertTriangle, FileDown, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, ClipboardCheck, Users, GitCompare, Ship, Tag } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
@@ -35,6 +35,7 @@ const navItems: NavItem[] = [
   { title: "Comparativo", url: "/comparison", icon: GitCompare, adminOnly: true },
   { title: "Importar Omie", url: "/omie-import", icon: FileDown, adminOnly: false, omieCheckers: true, hideWhenExpedition: true },
   { title: "Relatórios", url: "/reports", icon: BarChart3, adminOnly: false },
+  { title: "Relatório de conferência", url: "/conference-report", icon: ClipboardCheck, adminOnly: true },
   { title: "Configurações", url: "/settings", icon: Settings, adminOnly: true },
   { title: "Usuários", url: "/admin/users", icon: Shield, adminOnly: true },
 ];

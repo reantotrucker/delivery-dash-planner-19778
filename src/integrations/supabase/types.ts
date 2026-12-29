@@ -1571,6 +1571,19 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      conference_report: {
+        Args: { p_from?: string; p_to?: string }
+        Returns: {
+          company_id: string
+          company_name: string
+          company_slug: string
+          conferred: number
+          driver_id: string
+          driver_name: string
+          total: number
+          without_products: number
+        }[]
+      }
       has_company_access: {
         Args: { _company_id: string; _user_id: string }
         Returns: boolean

@@ -16,6 +16,7 @@ import { canCheckOmieInvoice } from "@/lib/omieInvoiceChecks";
 import Locations from "./pages/Locations";
 import DailySummary from "./pages/DailySummary";
 import StoreComparison from "./pages/StoreComparison";
+import ConferenceReport from "./pages/ConferenceReport";
 
 import Expedition from "./pages/Expedition";
 import TvPanel from "./pages/TvPanel";
@@ -138,6 +139,14 @@ const App = () => (
               element={
                 <ProtectedWithLayout requireAdmin>
                   <StoreComparison />
+                </ProtectedWithLayout>
+              }
+            />
+            <Route
+              path="/conference-report"
+              element={
+                <ProtectedWithLayout requireAdmin>
+                  <ConferenceReport />
                 </ProtectedWithLayout>
               }
             />

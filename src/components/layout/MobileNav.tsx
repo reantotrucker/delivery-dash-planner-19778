@@ -1,4 +1,4 @@
-import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, Users, GitCompare, Ship, Tag, FileDown } from "lucide-react";
+import { Home, BarChart3, Settings, Shield, LogOut, AlertTriangle, MapPin, MapPinned, PackageCheck, Radio, ClipboardList, ClipboardCheck, Users, GitCompare, Ship, Tag, FileDown } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,6 +18,7 @@ const navItems = [
   
   { title: "Lojas", url: "/comparison", icon: GitCompare, adminOnly: true },
   { title: "Relatórios", url: "/reports", icon: BarChart3, adminOnly: false },
+  { title: "Conferência", url: "/conference-report", icon: ClipboardCheck, adminOnly: true },
   { title: "Config", url: "/settings", icon: Settings, adminOnly: true },
   { title: "Usuários", url: "/admin/users", icon: Shield, adminOnly: true },
 ];
