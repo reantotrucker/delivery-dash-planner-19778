@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAuth } from "@/hooks/useAuth";
+import { manausDateTime } from "@/lib/manausTime";
 
 interface Receipt {
   id: string;
@@ -245,7 +246,7 @@ export const RouteReceiptDialog = ({ routeId, clientName, open, onOpenChange, ca
                         </div>
                       )}
                       <div className="p-1.5 text-[10px] text-muted-foreground flex items-center justify-between gap-1">
-                        <span>{new Date(r.created_at).toLocaleDateString("pt-BR")}</span>
+                        <span>{manausDateTime(r.created_at)}</span>
                         
                       </div>
                       {canManage && (isAdmin || r.uploaded_by === user?.id) && (
